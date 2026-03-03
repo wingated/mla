@@ -49,6 +49,13 @@ __forceinline__ __device__ float3 normalize(float3 a) {
     return a / length(a);
 }
 
+// ---- Reflection ----
+
+__forceinline__ __device__
+float3 reflect(float3 I, float3 N) {
+    return I - 2.0f * dot(I, N) * N;
+}
+
 // ---- Refraction ----
 
 // Snell's law refraction. Returns false if total internal reflection.
@@ -160,7 +167,19 @@ float3 emulsionUVtoDir(float2 uv, float3 lensAxis) {
     return normalize(dir);
 }
 
+// ---- Environment map sampling ----
+
+__forceinline__ __device__
+float3 sampleEnvMap(float3 rayDir, cudaTextureObject_t envMap) {
+    float3 d = normalize(rayDir);
+    float u = 0.5f + atan2f(d.z, d.x) / (2.0f * CUDART_PI_F);
+    float v = 0.5f - asinf(fminf(fmaxf(d.y, -1.0f), 1.0f)) / CUDART_PI_F;
+    float4 c = tex2D<float4>(envMap, u, v);
+    return make_float3(c.x, c.y, c.z);
+}
+
 // ---- Payload helpers (OptiX 8 uses registers) ----
+// 4 payload values: RGB color (0-2) + bounce depth (3)
 
 __forceinline__ __device__
 void setPayloadColor(float3 color) {
@@ -179,9 +198,21 @@ float3 getPayloadColor() {
 }
 
 __forceinline__ __device__
+void setPayloadDepth(int depth) {
+    optixSetPayload_3((unsigned int)depth);
+}
+
+__forceinline__ __device__
+int getPayloadDepth() {
+    return (int)optixGetPayload_3();
+}
+
+__forceinline__ __device__
 float3 traceRadiance(OptixTraversableHandle handle,
-                     float3 rayOrigin, float3 rayDir) {
+                     float3 rayOrigin, float3 rayDir,
+                     int depth) {
     unsigned int p0 = 0, p1 = 0, p2 = 0;
+    unsigned int p3 = (unsigned int)depth;
     optixTrace(
         handle,
         rayOrigin,
@@ -194,7 +225,7 @@ float3 traceRadiance(OptixTraversableHandle handle,
         0,             // SBT offset
         1,             // SBT stride
         0,             // miss SBT index
-        p0, p1, p2
+        p0, p1, p2, p3
     );
     return make_float3(
         __uint_as_float(p0),

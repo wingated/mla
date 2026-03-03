@@ -100,7 +100,7 @@ extern "C" __global__ void __raygen__capture() {
         // Trace refracted ray into the scene
         float3 sceneColor = traceRadiance(params.sceneHandle,
                                           frontPoint + outwardNormal * 0.001f,
-                                          refractedDir);
+                                          refractedDir, 0);
 
         colorSum += sceneColor;
         validSamples++;
@@ -118,39 +118,91 @@ extern "C" __global__ void __raygen__capture() {
     surf2Dwrite(pixel, params.emulsionSurface, idx.x * sizeof(float4), idx.y);
 }
 
+// ---- Scene preview raygen ----
+// Launch dimensions: (windowWidth, windowHeight)
+// Generates camera rays and traces directly against scene geometry (no MLA)
+
+extern "C" __global__ void __raygen__preview() {
+    const uint3 idx = optixGetLaunchIndex();
+    const uint3 dim = optixGetLaunchDimensions();
+
+    // Generate camera ray
+    const float u = ((float)idx.x + 0.5f) / (float)dim.x;
+    const float v = ((float)idx.y + 0.5f) / (float)dim.y;
+
+    float3 rayDir = normalize(
+        params.camera.W +
+        (2.0f * u - 1.0f) * params.camera.U +
+        (2.0f * v - 1.0f) * params.camera.V
+    );
+    float3 rayOrigin = params.camera.eye;
+
+    // Trace against scene geometry
+    float3 color = traceRadiance(params.sceneHandle, rayOrigin, rayDir, 0);
+
+    // Write to framebuffer
+    const int fbIndex = idx.x + idx.y * dim.x;
+    params.colorBuffer[fbIndex] = make_float4(color.x, color.y, color.z, 1.0f);
+}
+
 // ---- Capture scene closest-hit ----
-// Hit on scene triangle - return the triangle's color
+// Hit on scene triangle - shading with optional reflections
 
 extern "C" __global__ void __closesthit__capture_scene() {
     const SceneSBTData& data = *(const SceneSBTData*)optixGetSbtDataPointer();
 
-    // Simple: return the mesh color (no shading for now)
-    // Could add lambertian shading later
     const float2 bary = optixGetTriangleBarycentrics();
     const uint3 triIdx = data.indices[optixGetPrimitiveIndex()];
+    const int depth = getPayloadDepth();
 
-    // Simple diffuse: just return the mesh color
-    // Add some basic shading based on normal
-    float3 v0 = data.vertices[triIdx.x];
-    float3 v1 = data.vertices[triIdx.y];
-    float3 v2 = data.vertices[triIdx.z];
-    float3 edge1 = v1 - v0;
-    float3 edge2 = v2 - v0;
-    float3 N = normalize(cross(edge1, edge2));
+    // Compute shading normal
+    float3 N;
+    if (data.normals != nullptr) {
+        // Interpolate per-vertex normals using barycentrics
+        float3 n0 = data.normals[triIdx.x];
+        float3 n1 = data.normals[triIdx.y];
+        float3 n2 = data.normals[triIdx.z];
+        N = normalize(n0 * (1.0f - bary.x - bary.y) + n1 * bary.x + n2 * bary.y);
+    } else {
+        // Fall back to face normal from triangle edges
+        float3 v0 = data.vertices[triIdx.x];
+        float3 v1 = data.vertices[triIdx.y];
+        float3 v2 = data.vertices[triIdx.z];
+        float3 edge1 = v1 - v0;
+        float3 edge2 = v2 - v0;
+        N = normalize(cross(edge1, edge2));
+    }
+
+    // Flip normal to face incoming ray
+    float3 rayDir = normalize(optixGetWorldRayDirection());
+    if (dot(N, rayDir) > 0.0f) {
+        N = -N;
+    }
+
+    // Compute hit point
+    float3 hitP = optixGetWorldRayOrigin() + optixGetRayTmax() * rayDir;
 
     // Simple directional light from above-right
     float3 lightDir = normalize(make_float3(1, 1, 1));
     float NdotL = fmaxf(dot(N, lightDir), 0.0f);
-    float3 color = data.color * (0.3f + 0.7f * NdotL); // ambient + diffuse
+    float3 diffuseColor = data.color * (0.3f + 0.7f * NdotL); // ambient + diffuse
 
-    setPayloadColor(color);
+    // Reflection
+    float3 finalColor = diffuseColor;
+    if (data.reflectivity > 0.0f && depth < params.maxBounceDepth) {
+        float3 reflDir = reflect(rayDir, N);
+        float3 reflColor = traceRadiance(params.sceneHandle,
+                                         hitP + N * 0.001f,
+                                         reflDir, depth + 1);
+        finalColor = diffuseColor * (1.0f - data.reflectivity) + reflColor * data.reflectivity;
+    }
+
+    setPayloadColor(finalColor);
 }
 
 // ---- Capture miss ----
 extern "C" __global__ void __miss__capture() {
-    // Sky gradient background
     const float3 rayDir = optixGetWorldRayDirection();
-    float t = 0.5f * (normalize(rayDir).y + 1.0f);
-    float3 color = (1.0f - t) * make_float3(1, 1, 1) + t * make_float3(0.5f, 0.7f, 1.0f);
+    float3 color = sampleEnvMap(rayDir, params.envMapTexture);
     setPayloadColor(color);
 }

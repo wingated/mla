@@ -1,9 +1,37 @@
 #include "GuiPanel.h"
 #include "imgui.h"
+#include <algorithm>
 
 void GuiPanel::init() {
     // Style
     ImGui::StyleColorsDark();
+}
+
+// Helper: slider with +/- buttons for int values
+static bool SliderIntPM(const char* label, int* v, int vMin, int vMax, int step = 1) {
+    bool changed = false;
+    ImGui::PushID(label);
+    if (ImGui::Button("-")) { *v = std::max(*v - step, vMin); changed = true; }
+    ImGui::SameLine();
+    if (ImGui::Button("+")) { *v = std::min(*v + step, vMax); changed = true; }
+    ImGui::SameLine();
+    changed |= ImGui::SliderInt(label, v, vMin, vMax);
+    ImGui::PopID();
+    return changed;
+}
+
+// Helper: slider with +/- buttons for float values
+static bool SliderFloatPM(const char* label, float* v, float vMin, float vMax,
+                          float step, const char* fmt = "%.3f") {
+    bool changed = false;
+    ImGui::PushID(label);
+    if (ImGui::Button("-")) { *v = std::max(*v - step, vMin); changed = true; }
+    ImGui::SameLine();
+    if (ImGui::Button("+")) { *v = std::min(*v + step, vMax); changed = true; }
+    ImGui::SameLine();
+    changed |= ImGui::SliderFloat(label, v, vMin, vMax, fmt);
+    ImGui::PopID();
+    return changed;
 }
 
 void GuiPanel::render(GuiState& state, GLuint emulsionTexId, int atlasW, int atlasH) {
@@ -17,39 +45,65 @@ void GuiPanel::render(GuiState& state, GLuint emulsionTexId, int atlasW, int atl
 
     // MLA parameters
     ImGui::Text("MLA Parameters");
-    ImGui::SliderInt("Grid Res X", &state.gridResX, 2, 64);
-    ImGui::SliderInt("Grid Res Y", &state.gridResY, 2, 64);
-    ImGui::SliderFloat("Lens Pitch", &state.lensPitch, 0.05f, 0.5f, "%.3f");
-    ImGui::SliderFloat("IOR", &state.ior, 1.0f, 2.5f, "%.2f");
-    ImGui::SliderInt("Emulsion Res", &state.emulsionRes, 16, 128);
+    SliderIntPM("Grid Res X", &state.gridResX, 2, 1024);
+    SliderIntPM("Grid Res Y", &state.gridResY, 2, 1024);
+    SliderFloatPM("Lens Pitch", &state.lensPitch, 0.05f, 0.5f, 0.005f, "%.3f");
+    SliderFloatPM("IOR", &state.ior, 1.0f, 2.5f, 0.01f, "%.2f");
+    SliderIntPM("Emulsion Res", &state.emulsionRes, 16, 128);
     ImGui::Separator();
 
     // Capture
     ImGui::Text("Capture");
-    ImGui::SliderInt("Samples per texel", &state.captureNumSamples, 1, 256);
+    SliderIntPM("Samples per texel", &state.captureNumSamples, 1, 256);
     if (ImGui::Button("Capture")) {
         state.captureRequested = true;
     }
     if (state.hasCaptured) {
         ImGui::SameLine();
         ImGui::TextColored(ImVec4(0,1,0,1), "Captured!");
+
+        // Save emulsion PNG button
+        ImGui::SameLine();
+        if (ImGui::Button("Save Emulsion PNG")) {
+            state.saveEmulsionRequested = true;
+        }
     }
     ImGui::Separator();
 
-    // Display mode
+    // Rendering settings
+    ImGui::Text("Rendering");
+    SliderIntPM("Max Bounces", &state.maxBounceDepth, 1, 10);
+    ImGui::Separator();
+
+    // Display toggles (independent)
     ImGui::Text("Display");
-    ImGui::RadioButton("Playback", &state.displayMode, 0);
+    ImGui::Checkbox("Scene", &state.showScene);
     ImGui::SameLine();
-    ImGui::RadioButton("Emulsion Atlas", &state.displayMode, 1);
+    ImGui::Checkbox("MLA Playback", &state.showMLA);
+    ImGui::SameLine();
+    ImGui::Checkbox("Emulsion Atlas", &state.showEmulsionAtlas);
+
+    if (state.showMLA && !state.hasCaptured) {
+        ImGui::TextColored(ImVec4(0.6f, 0.6f, 0.6f, 1), "(showing checkerboard test pattern)");
+    }
 
     // Show emulsion atlas preview
-    if (state.displayMode == 1 && emulsionTexId != 0 && atlasW > 0 && atlasH > 0) {
+    if (state.showEmulsionAtlas && emulsionTexId != 0 && atlasW > 0 && atlasH > 0) {
         float maxW = 512.0f;
         float scale = maxW / (float)atlasW;
         float dispH = atlasH * scale;
         ImGui::Image((ImTextureID)(intptr_t)emulsionTexId,
                      ImVec2(maxW, dispH),
                      ImVec2(0, 0), ImVec2(1, 1));
+    }
+
+    // Environment map
+    ImGui::Separator();
+    ImGui::Text("Environment Map");
+    ImGui::InputText("HDR Path", state.envMapPathBuf, sizeof(state.envMapPathBuf));
+    ImGui::SameLine();
+    if (ImGui::Button("Load")) {
+        state.envMapChangeRequested = true;
     }
 
     ImGui::Separator();

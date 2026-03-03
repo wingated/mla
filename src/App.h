@@ -6,6 +6,8 @@
 #include "Camera.h"
 #include "GLDisplay.h"
 #include "GuiPanel.h"
+#include <string>
+#include <cuda_runtime.h>
 
 struct GLFWwindow;
 
@@ -31,6 +33,9 @@ private:
     void rebuildAll();
     void doCapture();
     void updateEmulsionDebugView();
+    void saveEmulsionToPNG();
+    void loadEnvironmentMap(const std::string& path);
+    void freeEnvironmentMap();
 
     GLFWwindow* window = nullptr;
     int windowWidth  = 1280;
@@ -43,6 +48,11 @@ private:
     GLDisplay display;
     GuiPanel  guiPanel;
     GuiState  guiState;
+
+    // Environment map
+    cudaArray_t         envMapArray   = nullptr;
+    cudaTextureObject_t envMapTexture = 0;
+    std::string         envMapPath;
 
     // Mouse state
     bool  mouseDown[3]  = {};

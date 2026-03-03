@@ -28,7 +28,8 @@ extern "C" __global__ void __raygen__playback() {
     float3 rayOrigin = params.camera.eye;
 
     // Trace against MLA sphere geometry
-    unsigned int p0 = 0, p1 = 0, p2 = 0;
+    // p3 carries alpha (1.0 = hit, 0.0 = miss when compositing)
+    unsigned int p0 = 0, p1 = 0, p2 = 0, p3 = 0;
     optixTrace(
         params.mlaHandle,
         rayOrigin,
@@ -41,7 +42,7 @@ extern "C" __global__ void __raygen__playback() {
         0,       // SBT offset
         1,       // SBT stride
         0,       // miss SBT index
-        p0, p1, p2
+        p0, p1, p2, p3
     );
 
     float3 color = make_float3(
@@ -49,10 +50,11 @@ extern "C" __global__ void __raygen__playback() {
         __uint_as_float(p1),
         __uint_as_float(p2)
     );
+    float alpha = __uint_as_float(p3);
 
     // Write to framebuffer
     const int fbIndex = idx.x + idx.y * dim.x;
-    params.colorBuffer[fbIndex] = make_float4(color.x, color.y, color.z, 1.0f);
+    params.colorBuffer[fbIndex] = make_float4(color.x, color.y, color.z, alpha);
 }
 
 // ---- Playback MLA closest-hit ----
@@ -79,6 +81,7 @@ extern "C" __global__ void __closesthit__playback_mla() {
         // Total internal reflection (shouldn't happen for air->glass normally)
         // Return a dark color
         setPayloadColor(make_float3(0.05f, 0.05f, 0.05f));
+        optixSetPayload_3(__float_as_uint(1.0f));
         return;
     }
 
@@ -88,6 +91,7 @@ extern "C" __global__ void __closesthit__playback_mla() {
                          lens.center, lens.radius, tNear, tFar)) {
         // Should not happen - we're inside the sphere
         setPayloadColor(make_float3(1, 0, 1)); // debug magenta
+        optixSetPayload_3(__float_as_uint(1.0f));
         return;
     }
 
@@ -104,6 +108,7 @@ extern "C" __global__ void __closesthit__playback_mla() {
     if (dot(localP, lensAxis) < 0.0f) {
         // Hit the front hemisphere again somehow - return dark
         setPayloadColor(make_float3(0.1f, 0.1f, 0.1f));
+        optixSetPayload_3(__float_as_uint(1.0f));
         return;
     }
 
@@ -119,13 +124,20 @@ extern "C" __global__ void __closesthit__playback_mla() {
     float4 texColor = tex2D<float4>(params.emulsionTexture, atlasU, atlasV);
 
     setPayloadColor(make_float3(texColor.x, texColor.y, texColor.z));
+    optixSetPayload_3(__float_as_uint(1.0f)); // opaque hit
 }
 
 // ---- Playback miss ----
 extern "C" __global__ void __miss__playback() {
-    // Sky gradient
-    const float3 rayDir = optixGetWorldRayDirection();
-    float t = 0.5f * (normalize(rayDir).y + 1.0f);
-    float3 color = (1.0f - t) * make_float3(1, 1, 1) + t * make_float3(0.5f, 0.7f, 1.0f);
-    setPayloadColor(color);
+    if (params.transparentMiss) {
+        // Compositing mode: write transparent so scene shows through
+        setPayloadColor(make_float3(0, 0, 0));
+        optixSetPayload_3(__float_as_uint(0.0f));
+    } else {
+        // Standalone mode: HDR environment map background
+        const float3 rayDir = optixGetWorldRayDirection();
+        float3 color = sampleEnvMap(rayDir, params.envMapTexture);
+        setPayloadColor(color);
+        optixSetPayload_3(__float_as_uint(1.0f));
+    }
 }

@@ -52,6 +52,15 @@ struct LaunchParams {
 
     // Capture settings
     int captureNumSamples;  // samples per emulsion texel
+
+    // Reflection settings
+    int maxBounceDepth;     // max reflection bounces (0 = no reflections)
+
+    // Playback compositing
+    int transparentMiss;    // 1 = miss writes alpha=0 (for compositing over scene)
+
+    // Environment map
+    cudaTextureObject_t envMapTexture;
 };
 
 // Per-lens data stored in SBT hitgroup record
@@ -75,6 +84,7 @@ struct SceneSBTData {
     float3* normals;
     uint3*  indices;
     float3  color;         // diffuse color for this mesh
+    float   reflectivity;  // 0 = matte, 1 = perfect mirror
 };
 
 // SBT record template

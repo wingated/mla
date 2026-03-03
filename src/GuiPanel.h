@@ -5,24 +5,34 @@
 
 struct GuiState {
     // MLA parameters
-    int   gridResX     = 16;
-    int   gridResY     = 16;
+    int   gridResX     = 64;
+    int   gridResY     = 64;
     float lensPitch    = 0.15f;
-    float ior          = 1.5f;
+    float ior          = 2.0f;
     int   emulsionRes  = 64;
 
     // Capture settings
     int   captureNumSamples = 32;
     bool  captureRequested  = false;
 
-    // Display mode
-    int   displayMode = 0; // 0 = playback, 1 = emulsion atlas
-    bool  showGui     = true;
+    // Display toggles (independent, not exclusive)
+    bool  showScene        = false;
+    bool  showMLA          = true;
+    bool  showEmulsionAtlas = false;
+    bool  showGui          = true;
 
     // Stats
     float fps = 0.0f;
     float lastFrameMs = 0.0f;
     bool  hasCaptured = false;
+
+    // Debugging features
+    bool  saveEmulsionRequested = false;
+    int   maxBounceDepth = 5;
+
+    // Environment map
+    char  envMapPathBuf[256] = "lilienstein_8k.hdr";
+    bool  envMapChangeRequested = false;
 };
 
 class GuiPanel {
