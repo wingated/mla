@@ -49,7 +49,7 @@ void GuiPanel::render(GuiState& state, GLuint emulsionTexId, int atlasW, int atl
     SliderIntPM("Grid Res Y", &state.gridResY, 2, 1024);
     SliderFloatPM("Lens Pitch", &state.lensPitch, 0.05f, 0.5f, 0.005f, "%.3f");
     SliderFloatPM("IOR", &state.ior, 1.0f, 2.5f, 0.01f, "%.2f");
-    SliderIntPM("Emulsion Res", &state.emulsionRes, 16, 128);
+    SliderIntPM("Emulsion Res", &state.emulsionRes, 16, 512);
     ImGui::Separator();
 
     // Capture

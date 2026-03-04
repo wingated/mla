@@ -8,7 +8,7 @@ struct GuiState {
     int   gridResX     = 64;
     int   gridResY     = 64;
     float lensPitch    = 0.15f;
-    float ior          = 2.0f;
+    float ior          = 1.96f;
     int   emulsionRes  = 64;
 
     // Capture settings

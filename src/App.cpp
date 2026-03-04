@@ -110,7 +110,9 @@ void App::rebuildAll() {
     mlaParams.ior          = guiState.ior;
     mlaParams.emulsionResX = guiState.emulsionRes;
     mlaParams.emulsionResY = guiState.emulsionRes;
-    mlaParams.mlaOrigin    = {0, 0, 0};
+    float halfW = (guiState.gridResX - 1) * guiState.lensPitch * 0.5f + guiState.lensPitch * 0.25f;
+    float halfH = (guiState.gridResY - 1) * guiState.lensPitch * 0.866025f * 0.5f;
+    mlaParams.mlaOrigin    = {-halfW, -halfH, 0};
 
     mlaSystem.init(mlaParams);
     mlaSystem.allocateEmulsion();
