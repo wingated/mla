@@ -135,6 +135,7 @@ void App::doCapture() {
     lp.captureNumSamples = guiState.captureNumSamples;
     lp.maxBounceDepth    = guiState.maxBounceDepth;
     lp.envMapTexture     = envMapTexture;
+    lp.captureDebugMode  = guiState.captureDebugMode;
 
     renderer.capture(mlaSystem, lp);
     guiState.hasCaptured = true;

@@ -30,6 +30,9 @@ struct GuiState {
     bool  saveEmulsionRequested = false;
     int   maxBounceDepth = 5;
 
+    // Capture debug
+    int   captureDebugMode = 0;
+
     // Environment map
     char  envMapPathBuf[256] = "lilienstein_8k.hdr";
     bool  envMapChangeRequested = false;

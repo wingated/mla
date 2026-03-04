@@ -18,10 +18,13 @@ Renderer::~Renderer() {
 void Renderer::cleanup() {
     if (capturePipeline)  { optixPipelineDestroy(capturePipeline);  capturePipeline  = nullptr; }
     if (playbackPipeline) { optixPipelineDestroy(playbackPipeline); playbackPipeline = nullptr; }
+    if (previewPipeline)  { optixPipelineDestroy(previewPipeline);  previewPipeline  = nullptr; }
 
     if (captureRaygenPG)   { optixProgramGroupDestroy(captureRaygenPG);   captureRaygenPG   = nullptr; }
     if (captureMissPG)     { optixProgramGroupDestroy(captureMissPG);     captureMissPG     = nullptr; }
     if (captureSceneHitPG) { optixProgramGroupDestroy(captureSceneHitPG); captureSceneHitPG = nullptr; }
+
+    if (previewRaygenPG)   { optixProgramGroupDestroy(previewRaygenPG);   previewRaygenPG   = nullptr; }
 
     if (playbackRaygenPG)  { optixProgramGroupDestroy(playbackRaygenPG);  playbackRaygenPG  = nullptr; }
     if (playbackMissPG)    { optixProgramGroupDestroy(playbackMissPG);    playbackMissPG    = nullptr; }
@@ -40,9 +43,11 @@ void Renderer::init() {
     createProgramGroups();
     createCapturePipeline();
     createPlaybackPipeline();
+    createPreviewPipeline();
 
     d_captureParams.alloc(sizeof(LaunchParams));
     d_playbackParams.alloc(sizeof(LaunchParams));
+    d_previewParams.alloc(sizeof(LaunchParams));
 }
 
 void Renderer::createModules() {
@@ -59,7 +64,7 @@ void Renderer::createModules() {
     OptixPipelineCompileOptions pipelineCompileOptions = {};
     pipelineCompileOptions.usesMotionBlur        = false;
     pipelineCompileOptions.traversableGraphFlags = OPTIX_TRAVERSABLE_GRAPH_FLAG_ALLOW_SINGLE_GAS;
-    pipelineCompileOptions.numPayloadValues      = 3; // RGB color
+    pipelineCompileOptions.numPayloadValues      = 4; // RGB color + bounce depth
     pipelineCompileOptions.numAttributeValues    = 2; // barycentric or custom
     pipelineCompileOptions.exceptionFlags         = OPTIX_EXCEPTION_FLAG_NONE;
     pipelineCompileOptions.pipelineLaunchParamsVariableName = "params";
@@ -146,6 +151,16 @@ void Renderer::createProgramGroups() {
         OPTIX_CHECK_LOG(optixProgramGroupCreate(context, &desc, 1, &pgOptions, log, &logSize, &captureSceneHitPG));
     }
 
+    // ---- Preview program group (raygen only, reuses capture miss + hit) ----
+    {
+        OptixProgramGroupDesc desc = {};
+        desc.kind = OPTIX_PROGRAM_GROUP_KIND_RAYGEN;
+        desc.raygen.module = captureModule;
+        desc.raygen.entryFunctionName = "__raygen__preview";
+        logSize = sizeof(log);
+        OPTIX_CHECK_LOG(optixProgramGroupCreate(context, &desc, 1, &pgOptions, log, &logSize, &previewRaygenPG));
+    }
+
     // ---- Playback program groups ----
 
     // Playback raygen
@@ -189,7 +204,7 @@ void Renderer::createCapturePipeline() {
     OptixPipelineCompileOptions pipelineCompileOptions = {};
     pipelineCompileOptions.usesMotionBlur        = false;
     pipelineCompileOptions.traversableGraphFlags = OPTIX_TRAVERSABLE_GRAPH_FLAG_ALLOW_SINGLE_GAS;
-    pipelineCompileOptions.numPayloadValues      = 3;
+    pipelineCompileOptions.numPayloadValues      = 4;
     pipelineCompileOptions.numAttributeValues    = 2;
     pipelineCompileOptions.exceptionFlags         = OPTIX_EXCEPTION_FLAG_NONE;
     pipelineCompileOptions.pipelineLaunchParamsVariableName = "params";
@@ -197,7 +212,7 @@ void Renderer::createCapturePipeline() {
         OPTIX_PRIMITIVE_TYPE_FLAGS_CUSTOM | OPTIX_PRIMITIVE_TYPE_FLAGS_TRIANGLE;
 
     OptixPipelineLinkOptions pipelineLinkOptions = {};
-    pipelineLinkOptions.maxTraceDepth = 2;
+    pipelineLinkOptions.maxTraceDepth = 6; // support multi-bounce reflections
 
     char log[2048];
     size_t logSize = sizeof(log);
@@ -226,7 +241,7 @@ void Renderer::createCapturePipeline() {
     unsigned int directCallableStackSizeFromState = 0;
     unsigned int continuationStackSize = 0;
     OPTIX_CHECK(optixUtilComputeStackSizes(
-        &stackSizes, 2, 0, 0,
+        &stackSizes, 6, 0, 0,
         &directCallableStackSizeFromTraversal,
         &directCallableStackSizeFromState,
         &continuationStackSize
@@ -249,7 +264,7 @@ void Renderer::createPlaybackPipeline() {
     OptixPipelineCompileOptions pipelineCompileOptions = {};
     pipelineCompileOptions.usesMotionBlur        = false;
     pipelineCompileOptions.traversableGraphFlags = OPTIX_TRAVERSABLE_GRAPH_FLAG_ALLOW_SINGLE_GAS;
-    pipelineCompileOptions.numPayloadValues      = 3;
+    pipelineCompileOptions.numPayloadValues      = 4;
     pipelineCompileOptions.numAttributeValues    = 2;
     pipelineCompileOptions.exceptionFlags         = OPTIX_EXCEPTION_FLAG_NONE;
     pipelineCompileOptions.pipelineLaunchParamsVariableName = "params";
@@ -301,9 +316,71 @@ void Renderer::createPlaybackPipeline() {
     ));
 }
 
+void Renderer::createPreviewPipeline() {
+    // Preview uses: previewRaygenPG + captureMissPG + captureSceneHitPG
+    OptixProgramGroup programGroups[] = {
+        previewRaygenPG, captureMissPG, captureSceneHitPG
+    };
+
+    OptixPipelineCompileOptions pipelineCompileOptions = {};
+    pipelineCompileOptions.usesMotionBlur        = false;
+    pipelineCompileOptions.traversableGraphFlags = OPTIX_TRAVERSABLE_GRAPH_FLAG_ALLOW_SINGLE_GAS;
+    pipelineCompileOptions.numPayloadValues      = 4;
+    pipelineCompileOptions.numAttributeValues    = 2;
+    pipelineCompileOptions.exceptionFlags         = OPTIX_EXCEPTION_FLAG_NONE;
+    pipelineCompileOptions.pipelineLaunchParamsVariableName = "params";
+    pipelineCompileOptions.usesPrimitiveTypeFlags =
+        OPTIX_PRIMITIVE_TYPE_FLAGS_CUSTOM | OPTIX_PRIMITIVE_TYPE_FLAGS_TRIANGLE;
+
+    OptixPipelineLinkOptions pipelineLinkOptions = {};
+    pipelineLinkOptions.maxTraceDepth = 6; // support multi-bounce reflections
+
+    char log[2048];
+    size_t logSize = sizeof(log);
+
+    OPTIX_CHECK_LOG(optixPipelineCreate(
+        context,
+        &pipelineCompileOptions,
+        &pipelineLinkOptions,
+        programGroups, 3,
+        log, &logSize,
+        &previewPipeline
+    ));
+
+    // Set stack sizes
+    OptixStackSizes stackSizes = {};
+    for (auto pg : programGroups) {
+        OptixStackSizes ss;
+        OPTIX_CHECK(optixProgramGroupGetStackSize(pg, &ss, previewPipeline));
+        stackSizes.cssRG = std::max(stackSizes.cssRG, ss.cssRG);
+        stackSizes.cssMS = std::max(stackSizes.cssMS, ss.cssMS);
+        stackSizes.cssCH = std::max(stackSizes.cssCH, ss.cssCH);
+        stackSizes.cssIS = std::max(stackSizes.cssIS, ss.cssIS);
+    }
+
+    unsigned int directCallableStackSizeFromTraversal = 0;
+    unsigned int directCallableStackSizeFromState = 0;
+    unsigned int continuationStackSize = 0;
+    OPTIX_CHECK(optixUtilComputeStackSizes(
+        &stackSizes, 6, 0, 0,
+        &directCallableStackSizeFromTraversal,
+        &directCallableStackSizeFromState,
+        &continuationStackSize
+    ));
+
+    OPTIX_CHECK(optixPipelineSetStackSize(
+        previewPipeline,
+        directCallableStackSizeFromTraversal,
+        directCallableStackSizeFromState,
+        continuationStackSize,
+        1
+    ));
+}
+
 void Renderer::buildScene(Scene& scene) {
     sceneHandle = scene.buildGAS(context);
     buildCaptureSBT(scene);
+    buildPreviewSBT(scene);
 }
 
 void Renderer::buildMLA(MLASystem& mla) {
@@ -338,6 +415,35 @@ void Renderer::buildCaptureSBT(Scene& scene) {
     captureSBT.hitgroupRecordBase          = captureHitgroupBuf.devicePtr();
     captureSBT.hitgroupRecordStrideInBytes = sizeof(SceneHitRecord);
     captureSBT.hitgroupRecordCount         = (unsigned int)hitRecords.size();
+}
+
+void Renderer::buildPreviewSBT(Scene& scene) {
+    // Raygen record (preview raygen)
+    RaygenRecord raygenRec;
+    OPTIX_CHECK(optixSbtRecordPackHeader(previewRaygenPG, &raygenRec));
+    raygenRec.data = 0;
+    previewRaygenBuf.upload(&raygenRec, 1);
+
+    // Miss record (reuses capture miss program group)
+    MissRecord missRec;
+    OPTIX_CHECK(optixSbtRecordPackHeader(captureMissPG, &missRec));
+    missRec.data = 0;
+    previewMissBuf.upload(&missRec, 1);
+
+    // Hitgroup records (reuses capture scene hit program group)
+    std::vector<SceneHitRecord> hitRecords;
+    scene.fillSceneRecords(hitRecords, captureSceneHitPG);
+    previewHitgroupBuf.allocAndUpload(hitRecords);
+
+    // Build SBT
+    previewSBT = {};
+    previewSBT.raygenRecord                = previewRaygenBuf.devicePtr();
+    previewSBT.missRecordBase              = previewMissBuf.devicePtr();
+    previewSBT.missRecordStrideInBytes     = sizeof(MissRecord);
+    previewSBT.missRecordCount             = 1;
+    previewSBT.hitgroupRecordBase          = previewHitgroupBuf.devicePtr();
+    previewSBT.hitgroupRecordStrideInBytes = sizeof(SceneHitRecord);
+    previewSBT.hitgroupRecordCount         = (unsigned int)hitRecords.size();
 }
 
 void Renderer::buildPlaybackSBT(MLASystem& mla) {
@@ -409,6 +515,27 @@ void Renderer::playback(const LaunchParams& hostParams) {
         d_playbackParams.devicePtr(),
         sizeof(LaunchParams),
         &playbackSBT,
+        hostParams.width,
+        hostParams.height,
+        1
+    ));
+
+    CUDA_CHECK(cudaDeviceSynchronize());
+}
+
+void Renderer::preview(const LaunchParams& hostParams) {
+    LaunchParams lp = hostParams;
+    lp.sceneHandle = sceneHandle;
+    lp.mlaHandle   = mlaHandle;
+
+    d_previewParams.upload(&lp, 1);
+
+    OPTIX_CHECK(optixLaunch(
+        previewPipeline,
+        0,
+        d_previewParams.devicePtr(),
+        sizeof(LaunchParams),
+        &previewSBT,
         hostParams.width,
         hostParams.height,
         1

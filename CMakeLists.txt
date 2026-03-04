@@ -67,6 +67,7 @@ target_include_directories(wla PRIVATE
 target_link_libraries(wla PRIVATE
     device_ptx
     imgui
+    stb
     CUDA::cudart
     CUDA::cuda_driver
     glfw

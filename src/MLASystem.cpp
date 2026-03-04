@@ -105,12 +105,26 @@ void MLASystem::allocateEmulsion() {
                                atlasWidth, atlasHeight,
                                cudaArraySurfaceLoadStore));
 
-    // Clear to black
+    // Initialize with a per-lens checkerboard pattern for debugging
     {
+        int emResX = mlaParams.emulsionResX;
+        int emResY = mlaParams.emulsionResY;
+        int checkerSize = 4; // texels per checker square
+
+        std::vector<float4> initData(atlasWidth * atlasHeight);
+        for (int y = 0; y < atlasHeight; y++) {
+            int texelY = y % emResY;
+            for (int x = 0; x < atlasWidth; x++) {
+                int texelX = x % emResX;
+                bool white = ((texelX / checkerSize) + (texelY / checkerSize)) % 2 == 0;
+                float v = white ? 1.0f : 0.0f;
+                initData[y * atlasWidth + x] = {v, v, v, 1.0f};
+            }
+        }
+
         size_t rowBytes = atlasWidth * sizeof(float4);
-        std::vector<float4> zeros(atlasWidth * atlasHeight, {0,0,0,0});
         CUDA_CHECK(cudaMemcpy2DToArray(emulsionArray, 0, 0,
-                                       zeros.data(), rowBytes,
+                                       initData.data(), rowBytes,
                                        rowBytes, atlasHeight,
                                        cudaMemcpyHostToDevice));
     }

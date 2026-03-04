@@ -19,6 +19,9 @@ public:
     // Display the PBO contents as a fullscreen quad
     void display();
 
+    // Display the PBO contents alpha-blended over whatever is already on screen
+    void displayBlended();
+
     int getWidth()  const { return width; }
     int getHeight() const { return height; }
 

@@ -19,6 +19,13 @@ function(embed_ptx)
 
     set(ALL_GENERATED_FILES "")
 
+    # Collect all header files from include dirs so PTX recompiles when headers change
+    set(HEADER_DEPS "")
+    foreach(DIR ${EMBED_INCLUDE_DIRS})
+        file(GLOB_RECURSE DIR_HEADERS "${DIR}/*.h" "${DIR}/*.cuh")
+        list(APPEND HEADER_DEPS ${DIR_HEADERS})
+    endforeach()
+
     foreach(CU_FILE ${EMBED_PTX_SOURCES})
         get_filename_component(CU_NAME ${CU_FILE} NAME_WE)
         set(PTX_FILE "${PTX_DIR}/${CU_NAME}.ptx")
@@ -46,7 +53,7 @@ function(embed_ptx)
                 -I${CMAKE_CUDA_TOOLKIT_INCLUDE_DIRECTORIES}
                 ${CU_FILE}
                 -o ${PTX_FILE}
-            DEPENDS ${CU_FILE}
+            DEPENDS ${CU_FILE} ${HEADER_DEPS}
             COMMENT "Compiling PTX: ${CU_NAME}.cu"
             VERBATIM
         )
