@@ -19,6 +19,8 @@ struct GuiState {
     bool  showScene        = false;
     bool  showMLA          = true;
     bool  showEmulsionAtlas = false;
+    bool  flipEmulsionX    = false;
+    bool  flipEmulsionY    = false;
     bool  showGui          = true;
 
     // Stats

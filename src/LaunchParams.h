@@ -64,6 +64,10 @@ struct LaunchParams {
 
     // Capture debug mode (0=normal, 1=UV, 2=refracted dir, 3=hit class, 4=valid ratio)
     int captureDebugMode;
+
+    // Emulsion UV flip (playback only)
+    int flipEmulsionX;
+    int flipEmulsionY;
 };
 
 // Per-lens data stored in SBT hitgroup record

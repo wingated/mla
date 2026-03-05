@@ -87,6 +87,9 @@ void GuiPanel::render(GuiState& state, GLuint emulsionTexId, int atlasW, int atl
     ImGui::Checkbox("MLA Playback", &state.showMLA);
     ImGui::SameLine();
     ImGui::Checkbox("Emulsion Atlas", &state.showEmulsionAtlas);
+    ImGui::Checkbox("Flip X", &state.flipEmulsionX);
+    ImGui::SameLine();
+    ImGui::Checkbox("Flip Y", &state.flipEmulsionY);
 
     if (state.showMLA && !state.hasCaptured) {
         ImGui::TextColored(ImVec4(0.6f, 0.6f, 0.6f, 1), "(showing checkerboard test pattern)");

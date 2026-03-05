@@ -112,7 +112,10 @@ extern "C" __global__ void __closesthit__playback_mla() {
         return;
     }
 
-    float2 uv = emulsionUV(localP, lensAxis);
+    float3 lookupP = localP;
+    if (params.flipEmulsionX) lookupP.x = -lookupP.x;
+    if (params.flipEmulsionY) lookupP.y = -lookupP.y;
+    float2 uv = emulsionUV(lookupP, lensAxis);
 
     // Map to atlas coordinates
     float atlasU = ((float)lens.atlasOffsetX + uv.x * (float)lens.emulsionResX)

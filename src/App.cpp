@@ -311,6 +311,8 @@ void App::render() {
         lp.maxBounceDepth  = guiState.maxBounceDepth;
         lp.transparentMiss = guiState.showScene ? 1 : 0;
         lp.envMapTexture   = envMapTexture;
+        lp.flipEmulsionX   = guiState.flipEmulsionX ? 1 : 0;
+        lp.flipEmulsionY   = guiState.flipEmulsionY ? 1 : 0;
 
         camera.getUVW(lp.camera.U, lp.camera.V, lp.camera.W);
         lp.camera.eye = camera.getEye();
