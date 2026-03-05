@@ -42,6 +42,10 @@ static void keyCallback(GLFWwindow* window, int key, int scancode, int action, i
     app.handleKey(key, action, mods);
 }
 
+static void charCallback(GLFWwindow* window, unsigned int codepoint) {
+    ImGui_ImplGlfw_CharCallback(window, codepoint);
+}
+
 int main(int argc, char** argv) {
     // Init GLFW
     glfwSetErrorCallback(errorCallback);
@@ -81,6 +85,7 @@ int main(int argc, char** argv) {
     glfwSetCursorPosCallback(window, cursorPosCallback);
     glfwSetScrollCallback(window, scrollCallback);
     glfwSetKeyCallback(window, keyCallback);
+    glfwSetCharCallback(window, charCallback);
 
     // Init Dear ImGui
     IMGUI_CHECKVERSION();

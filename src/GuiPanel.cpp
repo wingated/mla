@@ -116,7 +116,7 @@ void GuiPanel::render(GuiState& state, GLuint emulsionTexId, int atlasW, int atl
 
     ImGui::Separator();
     ImGui::Text("Controls: Drag to orbit, Scroll to zoom, Middle to pan");
-    ImGui::Text("Press G to toggle GUI");
+    ImGui::Text("Press F1 to toggle GUI");
 
     ImGui::End();
 }

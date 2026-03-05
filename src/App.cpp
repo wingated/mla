@@ -220,7 +220,7 @@ void App::handleScroll(double yoffset) {
 }
 
 void App::handleKey(int key, int action, int mods) {
-    if (action == GLFW_PRESS && key == GLFW_KEY_G) {
+    if (action == GLFW_PRESS && key == GLFW_KEY_F1) {
         guiState.showGui = !guiState.showGui;
     }
 }
