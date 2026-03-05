@@ -78,6 +78,7 @@ void GuiPanel::render(GuiState& state, GLuint emulsionTexId, int atlasW, int atl
     // Rendering settings
     ImGui::Text("Rendering");
     SliderIntPM("Max Bounces", &state.maxBounceDepth, 1, 10);
+    SliderIntPM("Playback SPP", &state.playbackSPP, 1, 32);
     ImGui::Separator();
 
     // Display toggles (independent)

@@ -311,6 +311,7 @@ void App::render() {
         lp.maxBounceDepth  = guiState.maxBounceDepth;
         lp.transparentMiss = guiState.showScene ? 1 : 0;
         lp.envMapTexture   = envMapTexture;
+        lp.playbackSPP     = guiState.playbackSPP;
         lp.flipEmulsionX   = guiState.flipEmulsionX ? 1 : 0;
         lp.flipEmulsionY   = guiState.flipEmulsionY ? 1 : 0;
 

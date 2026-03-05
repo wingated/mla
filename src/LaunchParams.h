@@ -65,6 +65,9 @@ struct LaunchParams {
     // Capture debug mode (0=normal, 1=UV, 2=refracted dir, 3=hit class, 4=valid ratio)
     int captureDebugMode;
 
+    // Playback settings
+    int playbackSPP;       // samples per pixel for playback anti-aliasing
+
     // Emulsion UV flip (playback only)
     int flipEmulsionX;
     int flipEmulsionY;

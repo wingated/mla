@@ -15,6 +15,9 @@ struct GuiState {
     int   captureNumSamples = 32;
     bool  captureRequested  = false;
 
+    // Playback settings
+    int   playbackSPP      = 4;
+
     // Display toggles (independent, not exclusive)
     bool  showScene        = false;
     bool  showMLA          = true;

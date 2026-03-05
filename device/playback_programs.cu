@@ -1,6 +1,7 @@
 #include <optix.h>
 #include <cuda_runtime.h>
 #include <texture_indirect_functions.h>
+#include <curand_kernel.h>
 #include "LaunchParams.h"
 #include "common_device.h"
 
@@ -15,46 +16,57 @@ extern "C" {
 extern "C" __global__ void __raygen__playback() {
     const uint3 idx = optixGetLaunchIndex();
     const uint3 dim = optixGetLaunchDimensions();
+    const float3 rayOrigin = params.camera.eye;
+    const int spp = params.playbackSPP;
 
-    // Generate camera ray
-    const float u = ((float)idx.x + 0.5f) / (float)dim.x;
-    const float v = ((float)idx.y + 0.5f) / (float)dim.y;
+    float3 accum = make_float3(0, 0, 0);
+    float accumAlpha = 0.0f;
 
-    float3 rayDir = normalize(
-        params.camera.W +
-        (2.0f * u - 1.0f) * params.camera.U +
-        (2.0f * v - 1.0f) * params.camera.V
-    );
-    float3 rayOrigin = params.camera.eye;
+    // Initialize RNG for jittering
+    curandState rng;
+    curand_init(idx.x + idx.y * dim.x, 0, 0, &rng);
 
-    // Trace against MLA sphere geometry
-    // p3 carries alpha (1.0 = hit, 0.0 = miss when compositing)
-    unsigned int p0 = 0, p1 = 0, p2 = 0, p3 = 0;
-    optixTrace(
-        params.mlaHandle,
-        rayOrigin,
-        rayDir,
-        0.001f,
-        1e16f,
-        0.0f,
-        OptixVisibilityMask(0xFF),
-        OPTIX_RAY_FLAG_NONE,
-        0,       // SBT offset
-        1,       // SBT stride
-        0,       // miss SBT index
-        p0, p1, p2, p3
-    );
+    for (int s = 0; s < spp; s++) {
+        // Jitter within the pixel (uniform random offset)
+        float jx = (spp == 1) ? 0.5f : curand_uniform(&rng);
+        float jy = (spp == 1) ? 0.5f : curand_uniform(&rng);
+        float u = ((float)idx.x + jx) / (float)dim.x;
+        float v = ((float)idx.y + jy) / (float)dim.y;
 
-    float3 color = make_float3(
-        __uint_as_float(p0),
-        __uint_as_float(p1),
-        __uint_as_float(p2)
-    );
-    float alpha = __uint_as_float(p3);
+        float3 rayDir = normalize(
+            params.camera.W +
+            (2.0f * u - 1.0f) * params.camera.U +
+            (2.0f * v - 1.0f) * params.camera.V
+        );
 
-    // Write to framebuffer
+        unsigned int p0 = 0, p1 = 0, p2 = 0, p3 = 0;
+        optixTrace(
+            params.mlaHandle,
+            rayOrigin,
+            rayDir,
+            0.001f,
+            1e16f,
+            0.0f,
+            OptixVisibilityMask(0xFF),
+            OPTIX_RAY_FLAG_NONE,
+            0, 1, 0,
+            p0, p1, p2, p3
+        );
+
+        accum.x += __uint_as_float(p0);
+        accum.y += __uint_as_float(p1);
+        accum.z += __uint_as_float(p2);
+        accumAlpha += __uint_as_float(p3);
+    }
+
+    float invSPP = 1.0f / (float)spp;
+    accum.x *= invSPP;
+    accum.y *= invSPP;
+    accum.z *= invSPP;
+    accumAlpha *= invSPP;
+
     const int fbIndex = idx.x + idx.y * dim.x;
-    params.colorBuffer[fbIndex] = make_float4(color.x, color.y, color.z, alpha);
+    params.colorBuffer[fbIndex] = make_float4(accum.x, accum.y, accum.z, accumAlpha);
 }
 
 // ---- Playback MLA closest-hit ----
