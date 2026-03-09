@@ -480,23 +480,55 @@ void Renderer::capture(MLASystem& mla, const LaunchParams& hostParams) {
     lp.sceneHandle = sceneHandle;
     lp.mlaHandle   = mlaHandle;
 
-    d_captureParams.upload(&lp, 1);
+    if (lp.captureDebugMode == 0) {
+        // Forward splat: batch in chunks to avoid OptiX launch limits
+        const int batchSize = 65536;
+        int numLenses = mla.getParams().gridResX * mla.getParams().gridResY;
+        int totalSamples = lp.samplesPerLens;
+        int numBatches = (totalSamples + batchSize - 1) / batchSize;
 
-    int launchW = mla.getParams().gridResX * mla.getParams().emulsionResX;
-    int launchH = mla.getParams().gridResY * mla.getParams().emulsionResY;
+        printf("Capture: %d samples/lens, %d lenses, %d batches\n",
+               totalSamples, numLenses, numBatches);
 
-    printf("Capture launch: %d x %d\n", launchW, launchH);
+        for (int b = 0; b < numBatches; b++) {
+            int offset = b * batchSize;
+            int thisBatch = std::min(batchSize, totalSamples - offset);
 
-    OPTIX_CHECK(optixLaunch(
-        capturePipeline,
-        0, // CUDA stream
-        d_captureParams.devicePtr(),
-        sizeof(LaunchParams),
-        &captureSBT,
-        launchW,
-        launchH,
-        1
-    ));
+            lp.sampleOffset = offset;
+            d_captureParams.upload(&lp, 1);
+
+            OPTIX_CHECK(optixLaunch(
+                capturePipeline,
+                0,
+                d_captureParams.devicePtr(),
+                sizeof(LaunchParams),
+                &captureSBT,
+                thisBatch,
+                numLenses,
+                1
+            ));
+        }
+    } else {
+        // Debug modes: single per-texel launch
+        lp.sampleOffset = 0;
+        d_captureParams.upload(&lp, 1);
+
+        int launchW = mla.getParams().gridResX * mla.getParams().emulsionResX;
+        int launchH = mla.getParams().gridResY * mla.getParams().emulsionResY;
+
+        printf("Capture debug launch: %d x %d (mode %d)\n", launchW, launchH, lp.captureDebugMode);
+
+        OPTIX_CHECK(optixLaunch(
+            capturePipeline,
+            0,
+            d_captureParams.devicePtr(),
+            sizeof(LaunchParams),
+            &captureSBT,
+            launchW,
+            launchH,
+            1
+        ));
+    }
 
     CUDA_CHECK(cudaDeviceSynchronize());
     printf("Capture complete.\n");

@@ -33,6 +33,11 @@ public:
     int getAtlasWidth()  const { return atlasWidth; }
     int getAtlasHeight() const { return atlasHeight; }
 
+    // Accumulation buffer for forward splat capture
+    float* getAccumBufferPtr() const { return (float*)accumBuffer.rawPtr(); }
+    void   zeroAccumBuffer();
+    void   copyAccumToSurface(float exposure);
+
     // Fill SBT hitgroup records for each lens
     void fillLensRecords(std::vector<LensHitRecord>& records, OptixProgramGroup hitgroup);
 
@@ -50,6 +55,9 @@ private:
     cudaArray_t          emulsionArray   = nullptr;
     cudaSurfaceObject_t  emulsionSurface = 0;
     cudaTextureObject_t  emulsionTexture = 0;
+
+    // Accumulation buffer for forward splat capture
+    CudaBuffer accumBuffer;
 
     // OptiX GAS buffers
     CudaBuffer aabbBuffer;

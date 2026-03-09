@@ -17,138 +17,208 @@ extern "C" __global__ void __raygen__capture() {
     const uint3 idx = optixGetLaunchIndex();
     const uint3 dim = optixGetLaunchDimensions();
 
-    const int emResX = params.mla.emulsionResX;
-    const int emResY = params.mla.emulsionResY;
+    // ================================================================
+    // Debug modes (1-4): per-texel launch, (atlasX, atlasY) indexing
+    // ================================================================
+    if (params.captureDebugMode != 0) {
+        const int emResX = params.mla.emulsionResX;
+        const int emResY = params.mla.emulsionResY;
 
-    // Which lens are we in?
-    const int lensX = idx.x / emResX;
-    const int lensY = idx.y / emResY;
+        const int lensX = idx.x / emResX;
+        const int lensY = idx.y / emResY;
+        if (lensX >= params.mla.gridResX || lensY >= params.mla.gridResY) return;
 
-    if (lensX >= params.mla.gridResX || lensY >= params.mla.gridResY)
-        return;
+        const int texelX = idx.x % emResX;
+        const int texelY = idx.y % emResY;
+        float u = ((float)texelX + 0.5f) / (float)emResX;
+        float v = ((float)texelY + 0.5f) / (float)emResY;
 
-    // Which texel within this lens?
-    const int texelX = idx.x % emResX;
-    const int texelY = idx.y % emResY;
+        if (!emulsionUVinDisk(u, v)) {
+            surf2Dwrite(make_float4(0, 0, 0, 0), params.emulsionSurface,
+                        idx.x * sizeof(float4), idx.y);
+            return;
+        }
 
-    // UV coordinates for this texel (center of texel)
-    float u = ((float)texelX + 0.5f) / (float)emResX;
-    float v = ((float)texelY + 0.5f) / (float)emResY;
+        if (params.captureDebugMode == 1) {
+            // UV colors
+            surf2Dwrite(make_float4(u, v, 0.0f, 1.0f), params.emulsionSurface,
+                        idx.x * sizeof(float4), idx.y);
+            return;
+        }
 
-    // --- Mode 1: UV colors (no ray work needed) ---
-    if (params.captureDebugMode == 1) {
-        float4 pixel = make_float4(u, v, 0.0f, 1.0f);
+        // For modes 2-4, compute lens geometry
+        float pitch = params.mla.lensPitch;
+        float cx = lensX * pitch + (lensY % 2) * pitch * 0.5f;
+        float cy = lensY * pitch * 0.866025f;
+        float3 lensCenter = params.mla.mlaOrigin + make_float3(cx, cy, 0.0f);
+        float  radius = params.mla.lensRadius;
+        float3 lensAxis = make_float3(0, 0, -1);
+        float3 frontDir = make_float3(0, 0, 1);
+
+        float2 uv2 = make_float2(u, v);
+        float3 backDir = emulsionUVtoDir(uv2, lensAxis);
+        float3 emulsionPoint = lensCenter + backDir * radius;
+
+        if (params.captureDebugMode == 2) {
+            // Refracted direction
+            float3 frontPoint = lensCenter + frontDir * radius;
+            float3 rayDir = normalize(frontPoint - emulsionPoint);
+            float3 outwardNormal = normalize(frontPoint - lensCenter);
+            float3 refractedDir;
+            float4 pixel;
+            if (!refract(rayDir, -outwardNormal, params.mla.ior, 1.0f, refractedDir)) {
+                pixel = make_float4(1.0f, 0.0f, 0.0f, 1.0f);
+            } else {
+                pixel = make_float4(fabsf(refractedDir.x), fabsf(refractedDir.y),
+                                    fabsf(refractedDir.z), 1.0f);
+            }
+            surf2Dwrite(pixel, params.emulsionSurface, idx.x * sizeof(float4), idx.y);
+            return;
+        }
+
+        // Modes 3-4: per-texel sampling for diagnostics
+        curandState rng;
+        curand_init(idx.x + idx.y * dim.x, 0, 0, &rng);
+        int validSamples = 0;
+        int numSamples = 32; // fixed for debug
+
+        for (int s = 0; s < numSamples; s++) {
+            float r1 = curand_uniform(&rng);
+            float r2 = curand_uniform(&rng);
+            float sinTheta = sqrtf(1.0f - r1 * r1);
+            float phi = 2.0f * CUDART_PI_F * r2;
+
+            float3 up = make_float3(0, 1, 0);
+            float3 right = normalize(cross(frontDir, up));
+            up = normalize(cross(right, frontDir));
+            float3 sampleDir = r1 * frontDir + sinTheta * (cosf(phi) * up + sinf(phi) * right);
+            float3 frontPoint = lensCenter + normalize(sampleDir) * radius;
+            float3 rayDir = normalize(frontPoint - emulsionPoint);
+            float3 outwardNormal = normalize(frontPoint - lensCenter);
+            float3 refractedDir;
+            if (refract(rayDir, -outwardNormal, params.mla.ior, 1.0f, refractedDir))
+                validSamples++;
+        }
+
+        float4 pixel;
+        float validRatio = (float)validSamples / (float)numSamples;
+        if (params.captureDebugMode == 3)
+            pixel = make_float4(1.0f - validRatio, validRatio, 0.0f, 1.0f);
+        else
+            pixel = make_float4(validRatio, validRatio, validRatio, 1.0f);
         surf2Dwrite(pixel, params.emulsionSurface, idx.x * sizeof(float4), idx.y);
         return;
     }
 
-    // Compute lens center in world space (hexagonal close-packing)
+    // ================================================================
+    // Mode 0: Forward splat capture
+    // Launch dims: (samplesPerLens, numLenses)
+    // idx.x = sample index, idx.y = lens index
+    // ================================================================
+    const int sampleIdx = idx.x;
+    const int lensIdx   = idx.y;
+    const int lensX = lensIdx % params.mla.gridResX;
+    const int lensY = lensIdx / params.mla.gridResX;
+
+    if (lensX >= params.mla.gridResX || lensY >= params.mla.gridResY) return;
+
+    // Compute lens center
     float pitch = params.mla.lensPitch;
     float cx = lensX * pitch + (lensY % 2) * pitch * 0.5f;
-    float cy = lensY * pitch * 0.866025f; // sqrt(3)/2
-    float cz = 0.0f;
-    float3 lensCenter = params.mla.mlaOrigin + make_float3(cx, cy, cz);
+    float cy = lensY * pitch * 0.866025f;
+    float3 lensCenter = params.mla.mlaOrigin + make_float3(cx, cy, 0.0f);
     float  radius = params.mla.lensRadius;
-
-    // Lens axis: points from front toward back (emulsion side)
-    // Convention: MLA faces -Z (scene is at +Z), emulsion is on -Z side
-    // So lensAxis = (0, 0, -1) ... front = +Z side, back = -Z side
     float3 lensAxis = make_float3(0, 0, -1);
+    float3 frontDir = make_float3(0, 0, 1);
 
-    // Map UV to a point on the back hemisphere
-    float2 uv = make_float2(u, v);
-    float3 backDir = emulsionUVtoDir(uv, lensAxis);
-    float3 emulsionPoint = lensCenter + backDir * radius;
+    // Initialize RNG (sampleOffset ensures unique seeds across batches)
+    curandState rng;
+    curand_init((sampleIdx + params.sampleOffset) + lensIdx * params.samplesPerLens, 0, 0, &rng);
 
-    // Front hemisphere direction = -lensAxis = (0, 0, 1)
-    float3 frontDir = -lensAxis;
+    // 1. Pick a random point on the front hemisphere
+    float r1 = curand_uniform(&rng);
+    float r2 = curand_uniform(&rng);
+    float sinTheta = sqrtf(1.0f - r1 * r1);
+    float phi = 2.0f * CUDART_PI_F * r2;
 
-    // --- Mode 2: Refracted direction (single deterministic ray) ---
-    if (params.captureDebugMode == 2) {
-        float3 frontPoint = lensCenter + frontDir * radius;
-        float3 rayDir = normalize(frontPoint - emulsionPoint);
-        float3 outwardNormal = normalize(frontPoint - lensCenter);
-        float3 refractedDir;
-        float4 pixel;
-        if (!refract(rayDir, -outwardNormal, params.mla.ior, 1.0f, refractedDir)) {
-            pixel = make_float4(1.0f, 0.0f, 0.0f, 1.0f); // red = TIR
-        } else {
-            pixel = make_float4(fabsf(refractedDir.x), fabsf(refractedDir.y),
-                                fabsf(refractedDir.z), 1.0f);
-        }
-        surf2Dwrite(pixel, params.emulsionSurface, idx.x * sizeof(float4), idx.y);
+    float3 up = make_float3(0, 1, 0);
+    float3 right = normalize(cross(frontDir, up));
+    up = normalize(cross(right, frontDir));
+
+    float3 surfDir = r1 * frontDir + sinTheta * (cosf(phi) * up + sinf(phi) * right);
+    float3 frontPoint = lensCenter + normalize(surfDir) * radius;
+    float3 outwardNormal = normalize(frontPoint - lensCenter);
+
+    // 2. Pick a random outgoing direction from that surface point
+    //    (uniform hemisphere around outwardNormal)
+    float d1 = curand_uniform(&rng);
+    float d2 = curand_uniform(&rng);
+    float dSinTheta = sqrtf(1.0f - d1 * d1);
+    float dPhi = 2.0f * CUDART_PI_F * d2;
+
+    // Build local frame around outwardNormal
+    float3 nUp;
+    if (fabsf(outwardNormal.y) < 0.99f)
+        nUp = make_float3(0, 1, 0);
+    else
+        nUp = make_float3(1, 0, 0);
+    float3 nRight = normalize(cross(outwardNormal, nUp));
+    nUp = normalize(cross(nRight, outwardNormal));
+
+    float3 outDir = d1 * outwardNormal + dSinTheta * (cosf(dPhi) * nUp + sinf(dPhi) * nRight);
+    outDir = normalize(outDir);
+
+    // 3. Trace into the scene to get radiance
+    float3 sceneColor = traceRadiance(params.sceneHandle,
+                                      frontPoint + outwardNormal * 0.001f,
+                                      outDir, 0);
+
+    // 4. Compute Fresnel transmission at the air-glass interface
+    float cosI = dot(outDir, outwardNormal);
+    float R = fresnelSchlick(cosI, 1.0f, params.mla.ior);
+    float T = 1.0f - R;
+
+    // 5. Refract the incoming direction from air → glass
+    float3 inDir = -outDir; // light comes from outDir, enters as -outDir
+    float3 glassDir;
+    if (!refract(inDir, outwardNormal, 1.0f, params.mla.ior, glassDir)) {
+        return; // Shouldn't happen for air→glass at valid angles
+    }
+
+    // 6. Trace inside sphere to find back hemisphere hit
+    float tNear, tFar;
+    if (!intersectSphere(frontPoint - outwardNormal * 0.0001f, glassDir,
+                         lensCenter, radius, tNear, tFar)) {
         return;
     }
+    float3 backHitP = frontPoint - outwardNormal * 0.0001f + glassDir * tFar;
 
-    // Initialize RNG
-    unsigned int seed = idx.x + idx.y * dim.x;
-    curandState rng;
-    curand_init(seed, 0, 0, &rng);
-
-    // Accumulate color by sampling points on the front hemisphere
-    float3 colorSum = make_float3(0, 0, 0);
-    int validSamples = 0;
-
-    for (int s = 0; s < params.captureNumSamples; s++) {
-        // Sample a random point on the front hemisphere
-        float r1 = curand_uniform(&rng);
-        float r2 = curand_uniform(&rng);
-
-        // Uniform hemisphere sampling
-        float sinTheta = sqrtf(1.0f - r1 * r1);
-        float phi = 2.0f * CUDART_PI_F * r2;
-
-        // Build local frame around frontDir
-        float3 up;
-        if (fabsf(frontDir.y) < 0.99f)
-            up = make_float3(0, 1, 0);
-        else
-            up = make_float3(1, 0, 0);
-        float3 right = normalize(cross(frontDir, up));
-        up = normalize(cross(right, frontDir));
-
-        float3 sampleDir = r1 * frontDir + sinTheta * (cosf(phi) * up + sinf(phi) * right);
-        float3 frontPoint = lensCenter + normalize(sampleDir) * radius;
-
-        // Ray from emulsion point toward front hemisphere point (through glass)
-        float3 rayDir = normalize(frontPoint - emulsionPoint);
-
-        // At the front surface, compute refraction from glass to air
-        float3 outwardNormal = normalize(frontPoint - lensCenter);
-        float3 refractedDir;
-        if (!refract(rayDir, -outwardNormal, params.mla.ior, 1.0f, refractedDir)) {
-            continue; // total internal reflection - skip
-        }
-
-        // Trace refracted ray into the scene
-        float3 sceneColor = traceRadiance(params.sceneHandle,
-                                          frontPoint + outwardNormal * 0.001f,
-                                          refractedDir, 0);
-
-        colorSum += sceneColor;
-        validSamples++;
+    // 7. Check that we hit the back hemisphere
+    float3 localP = normalize(backHitP - lensCenter);
+    if (dot(localP, lensAxis) < 0.0f) {
+        return; // Hit front hemisphere instead
     }
 
-    // Write output based on debug mode
-    float4 pixel;
-    if (params.captureDebugMode == 3) {
-        // Hit classification: R=TIR ratio, G=valid ratio
-        float validRatio = (float)validSamples / (float)params.captureNumSamples;
-        pixel = make_float4(1.0f - validRatio, validRatio, 0.0f, 1.0f);
-    } else if (params.captureDebugMode == 4) {
-        // Valid sample ratio as grayscale brightness
-        float brightness = (float)validSamples / (float)params.captureNumSamples;
-        pixel = make_float4(brightness, brightness, brightness, 1.0f);
-    } else {
-        // Mode 0: normal capture
-        float3 finalColor;
-        if (validSamples > 0)
-            finalColor = colorSum / (float)validSamples;
-        else
-            finalColor = make_float3(0, 0, 0);
-        pixel = make_float4(finalColor.x, finalColor.y, finalColor.z, 1.0f);
-    }
-    surf2Dwrite(pixel, params.emulsionSurface, idx.x * sizeof(float4), idx.y);
+    // 8. Compute emulsion UV
+    float2 emUV = emulsionUV(localP, lensAxis);
+
+    // Check within stereographic disk
+    if (!emulsionUVinDisk(emUV.x, emUV.y)) return;
+
+    // 9. Convert to atlas texel coordinates
+    int emResX = params.mla.emulsionResX;
+    int emResY = params.mla.emulsionResY;
+    int atlasOffsetX = lensX * emResX;
+    int atlasOffsetY = lensY * emResY;
+    int texelX = atlasOffsetX + min((int)(emUV.x * emResX), emResX - 1);
+    int texelY = atlasOffsetY + min((int)(emUV.y * emResY), emResY - 1);
+
+    // 10. Splat via atomicAdd (weighted by Fresnel transmission and cosine)
+    float weight = T * cosI;
+    int bufIdx = (texelY * params.accumWidth + texelX) * 4;
+    atomicAdd(&params.accumBuffer[bufIdx + 0], sceneColor.x * weight);
+    atomicAdd(&params.accumBuffer[bufIdx + 1], sceneColor.y * weight);
+    atomicAdd(&params.accumBuffer[bufIdx + 2], sceneColor.z * weight);
 }
 
 // ---- Scene preview raygen ----

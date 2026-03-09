@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(wla LANGUAGES C CXX CUDA)
+project(mla LANGUAGES C CXX CUDA)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -47,7 +47,7 @@ embed_ptx(
 )
 
 # Main executable
-add_executable(wla
+add_executable(mla
     src/main.cpp
     src/App.cpp
     src/Renderer.cpp
@@ -56,15 +56,16 @@ add_executable(wla
     src/Scene.cpp
     src/GLDisplay.cpp
     src/GuiPanel.cpp
+    src/cuda_kernels.cu
 )
 
-target_include_directories(wla PRIVATE
+target_include_directories(mla PRIVATE
     ${CMAKE_SOURCE_DIR}/src
     ${CMAKE_SOURCE_DIR}/device
     ${OptiX_INCLUDE_DIR}
 )
 
-target_link_libraries(wla PRIVATE
+target_link_libraries(mla PRIVATE
     device_ptx
     imgui
     stb

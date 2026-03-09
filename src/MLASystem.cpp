@@ -1,5 +1,6 @@
 #include "MLASystem.h"
 #include "OptixSetup.h"
+#include "cuda_kernels.h"
 #include <cmath>
 #include <cstring>
 
@@ -144,6 +145,23 @@ void MLASystem::allocateEmulsion() {
     texDesc.normalizedCoords  = 1;
 
     CUDA_CHECK(cudaCreateTextureObject(&emulsionTexture, &resDesc, &texDesc, nullptr));
+
+    // Allocate accumulation buffer (4 floats per texel: R, G, B, unused)
+    accumBuffer.alloc(atlasWidth * atlasHeight * 4 * sizeof(float));
+}
+
+void MLASystem::zeroAccumBuffer() {
+    if (accumBuffer.rawPtr()) {
+        CUDA_CHECK(cudaMemset(accumBuffer.rawPtr(), 0,
+                              atlasWidth * atlasHeight * 4 * sizeof(float)));
+    }
+}
+
+void MLASystem::copyAccumToSurface(float exposure) {
+    if (!accumBuffer.rawPtr() || !emulsionSurface) return;
+    launchCopyAccumToSurface((float*)accumBuffer.rawPtr(),
+                             emulsionSurface,
+                             atlasWidth, atlasHeight, exposure);
 }
 
 void MLASystem::freeEmulsion() {
@@ -159,6 +177,7 @@ void MLASystem::freeEmulsion() {
         cudaFreeArray(emulsionArray);
         emulsionArray = nullptr;
     }
+    accumBuffer.free();
 }
 
 void MLASystem::fillLensRecords(std::vector<LensHitRecord>& records, OptixProgramGroup hitgroup) {

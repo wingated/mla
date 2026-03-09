@@ -104,16 +104,15 @@ bool intersectSphere(float3 rayOrigin, float3 rayDir,
     return true;
 }
 
-// ---- Emulsion UV mapping ----
+// ---- Emulsion UV mapping (stereographic projection) ----
 
-// Equirectangular mapping for back hemisphere.
+// Stereographic projection: back hemisphere → unit disk → [0,1]²
+// Conformal (angle-preserving), much less distortion at edges than equirectangular.
 // lensAxis: unit vector pointing from front to back of lens (toward emulsion side)
 // localP: normalized vector from sphere center to hit point on back hemisphere
-// Returns (u, v) in [0,1]x[0,1]
+// Returns (u, v) in [0,1]x[0,1], with the hemisphere mapped to an inscribed disk
 __forceinline__ __device__
 float2 emulsionUV(float3 localP, float3 lensAxis) {
-    // Build a local coordinate frame with lensAxis as the "back" direction
-    // We need 'right' and 'up' vectors perpendicular to lensAxis
     float3 up;
     if (fabsf(lensAxis.y) < 0.99f)
         up = make_float3(0, 1, 0);
@@ -123,26 +122,26 @@ float2 emulsionUV(float3 localP, float3 lensAxis) {
     float3 right = normalize(cross(lensAxis, up));
     up = normalize(cross(right, lensAxis));
 
-    // theta = polar angle from back pole (0 at back pole, pi/2 at equator)
+    // Project localP onto the tangent plane via stereographic projection
+    // from the front pole (-lensAxis)
     float cosTheta = dot(localP, lensAxis);
-    cosTheta = fminf(fmaxf(cosTheta, -1.0f), 1.0f);
-    float theta = acosf(cosTheta);
+    float projX = dot(localP, up);
+    float projY = dot(localP, right);
 
-    // phi = azimuthal angle
-    float phi = atan2f(dot(localP, right), dot(localP, up));
-    if (phi < 0.0f) phi += 2.0f * CUDART_PI_F;
+    float denom = 1.0f + fmaxf(cosTheta, 1e-6f);
+    float sx = projX / denom;  // ∈ [-1, 1]
+    float sy = projY / denom;  // ∈ [-1, 1]
 
-    float u = phi / (2.0f * CUDART_PI_F);
-    float v = theta / (CUDART_PI_F * 0.5f);
+    float u = 0.5f + sx * 0.5f;
+    float v = 0.5f + sy * 0.5f;
 
-    // Clamp
     u = fminf(fmaxf(u, 0.0f), 1.0f);
     v = fminf(fmaxf(v, 0.0f), 1.0f);
 
     return make_float2(u, v);
 }
 
-// Inverse: map UV back to a 3D direction on the back hemisphere
+// Inverse stereographic: map UV back to a 3D direction on the back hemisphere
 __forceinline__ __device__
 float3 emulsionUVtoDir(float2 uv, float3 lensAxis) {
     float3 up;
@@ -154,17 +153,34 @@ float3 emulsionUVtoDir(float2 uv, float3 lensAxis) {
     float3 right = normalize(cross(lensAxis, up));
     up = normalize(cross(right, lensAxis));
 
-    float theta = uv.y * CUDART_PI_F * 0.5f;
-    float phi   = uv.x * 2.0f * CUDART_PI_F;
+    float sx = 2.0f * (uv.x - 0.5f);
+    float sy = 2.0f * (uv.y - 0.5f);
+    float r2 = sx * sx + sy * sy;
 
-    float sinTheta = sinf(theta);
-    float cosTheta = cosf(theta);
-    float sinPhi   = sinf(phi);
-    float cosPhi   = cosf(phi);
+    // Clamp to hemisphere boundary
+    if (r2 > 1.0f) {
+        float s = 1.0f / sqrtf(r2);
+        sx *= s;
+        sy *= s;
+        r2 = 1.0f;
+    }
 
-    // Direction = cosTheta * lensAxis + sinTheta * (cosPhi * up + sinPhi * right)
-    float3 dir = cosTheta * lensAxis + sinTheta * (cosPhi * up + sinPhi * right);
+    // Inverse stereographic: (sx, sy) → point on unit sphere
+    float denom = 1.0f + r2;
+    float comp_axis  = (1.0f - r2) / denom;
+    float comp_up    = 2.0f * sx / denom;
+    float comp_right = 2.0f * sy / denom;
+
+    float3 dir = comp_axis * lensAxis + comp_up * up + comp_right * right;
     return normalize(dir);
+}
+
+// Check if a UV coordinate falls within the stereographic disk (r² ≤ 1)
+__forceinline__ __device__
+bool emulsionUVinDisk(float u, float v) {
+    float sx = 2.0f * (u - 0.5f);
+    float sy = 2.0f * (v - 0.5f);
+    return (sx * sx + sy * sy) <= 1.0f;
 }
 
 // ---- Environment map sampling ----

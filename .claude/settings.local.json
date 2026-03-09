@@ -13,7 +13,7 @@
       "Bash(file*)",
       "Bash(timeout*)",
       "Bash(stdbuf*)",
-      "Bash(./wla*)",
+      "Bash(./mla*)",
       "Bash(echo*)",
       "Bash(nvidia-smi*)",
       "Bash(nvcc*)",
@@ -35,7 +35,9 @@
       "WebFetch(domain:github.com)",
       "WebFetch(domain:raw.githubusercontent.com)",
       "WebFetch(domain:raytracing-docs.nvidia.com)",
-      "WebFetch(domain:forums.developer.nvidia.com)"
+      "WebFetch(domain:forums.developer.nvidia.com)",
+      "Bash(gh auth:*)",
+      "Bash(ls:*)"
     ]
   }
 }

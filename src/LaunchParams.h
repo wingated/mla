@@ -51,7 +51,15 @@ struct LaunchParams {
     OptixTraversableHandle mlaHandle;      // MLA sphere geometry
 
     // Capture settings
-    int captureNumSamples;  // samples per emulsion texel
+    int samplesPerLens;     // total ray samples per lens (forward splat)
+    int sampleOffset;       // offset for batched launches (unique RNG seeds per batch)
+
+    // Accumulation buffer for forward splat capture
+    float* accumBuffer;     // device pointer, 4 floats per texel (RGBA)
+    int    accumWidth;      // atlas width (for flat indexing)
+
+    // Exposure
+    float exposureMultiplier;  // applied when copying accum buffer to surface
 
     // Reflection settings
     int maxBounceDepth;     // max reflection bounces (0 = no reflections)

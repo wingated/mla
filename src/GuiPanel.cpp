@@ -54,7 +54,9 @@ void GuiPanel::render(GuiState& state, GLuint emulsionTexId, int atlasW, int atl
 
     // Capture
     ImGui::Text("Capture");
-    SliderIntPM("Samples per texel", &state.captureNumSamples, 1, 256);
+    SliderIntPM("Samples per Lens", &state.samplesPerLens, 1024, 1048576);
+    ImGui::SliderFloat("Exposure", &state.exposure, 0.0001f, 1.0f, "%.4f",
+                       ImGuiSliderFlags_Logarithmic);
     const char* debugModeLabels[] = {
         "0: Normal", "1: UV Colors", "2: Refracted Direction",
         "3: Hit Classification", "4: Valid Sample Ratio"

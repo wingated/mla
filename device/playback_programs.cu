@@ -88,6 +88,7 @@ extern "C" __global__ void __closesthit__playback_mla() {
     float3 outwardNormal = normalize(hitP - lens.center);
 
     // Refract from air (1.0) into glass (IOR)
+    float cosI = -dot(rayDir, outwardNormal); // cosine of incidence angle (from outside)
     float3 refractedDir;
     if (!refract(rayDir, outwardNormal, 1.0f, lens.ior, refractedDir)) {
         // Total internal reflection (shouldn't happen for air->glass normally)
@@ -96,6 +97,10 @@ extern "C" __global__ void __closesthit__playback_mla() {
         optixSetPayload_3(__float_as_uint(1.0f));
         return;
     }
+
+    // Fresnel transmission at the air-glass interface
+    float fresnelR = fresnelSchlick(cosI, 1.0f, lens.ior);
+    float fresnelT = 1.0f - fresnelR;
 
     // Now trace the refracted ray inside the sphere to find the back hemisphere hit
     float tNear, tFar;
@@ -135,11 +140,11 @@ extern "C" __global__ void __closesthit__playback_mla() {
     float atlasV = ((float)lens.atlasOffsetY + uv.y * (float)lens.emulsionResY)
                    / (float)lens.atlasHeight;
 
-    // Sample emulsion texture
+    // Sample emulsion texture, attenuated by Fresnel transmission at entry
     float4 texColor = tex2D<float4>(params.emulsionTexture, atlasU, atlasV);
 
-    setPayloadColor(make_float3(texColor.x, texColor.y, texColor.z));
-    optixSetPayload_3(__float_as_uint(1.0f)); // opaque hit
+    setPayloadColor(make_float3(texColor.x * fresnelT, texColor.y * fresnelT, texColor.z * fresnelT));
+    optixSetPayload_3(__float_as_uint(fresnelT)); // alpha follows Fresnel
 }
 
 // ---- Playback miss ----

@@ -132,14 +132,28 @@ void App::rebuildAll() {
 
 void App::doCapture() {
     LaunchParams lp = {};
-    lp.mla              = mlaSystem.getParams();
-    lp.emulsionSurface  = mlaSystem.getEmulsionSurface();
-    lp.captureNumSamples = guiState.captureNumSamples;
+    lp.mla               = mlaSystem.getParams();
+    lp.emulsionSurface   = mlaSystem.getEmulsionSurface();
+    lp.samplesPerLens    = guiState.samplesPerLens;
     lp.maxBounceDepth    = guiState.maxBounceDepth;
     lp.envMapTexture     = envMapTexture;
     lp.captureDebugMode  = guiState.captureDebugMode;
+    lp.accumBuffer       = mlaSystem.getAccumBufferPtr();
+    lp.accumWidth        = mlaSystem.getAtlasWidth();
+    lp.exposureMultiplier = guiState.exposure;
+
+    // Zero accumulation buffer before forward splat capture
+    if (guiState.captureDebugMode == 0) {
+        mlaSystem.zeroAccumBuffer();
+    }
 
     renderer.capture(mlaSystem, lp);
+
+    // Copy accumulated results to emulsion surface with exposure
+    if (guiState.captureDebugMode == 0) {
+        mlaSystem.copyAccumToSurface(guiState.exposure);
+    }
+
     guiState.hasCaptured = true;
     guiState.captureRequested = false;
 

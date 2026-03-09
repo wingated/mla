@@ -12,7 +12,8 @@ struct GuiState {
     int   emulsionRes  = 64;
 
     // Capture settings
-    int   captureNumSamples = 32;
+    int   samplesPerLens    = 65536;
+    float exposure          = 0.01f;
     bool  captureRequested  = false;
 
     // Playback settings
