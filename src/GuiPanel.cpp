@@ -49,12 +49,12 @@ void GuiPanel::render(GuiState& state, GLuint emulsionTexId, int atlasW, int atl
     SliderIntPM("Grid Res Y", &state.gridResY, 2, 1024);
     SliderFloatPM("Lens Pitch", &state.lensPitch, 0.05f, 0.5f, 0.005f, "%.3f");
     SliderFloatPM("IOR", &state.ior, 1.0f, 2.5f, 0.01f, "%.2f");
-    SliderIntPM("Emulsion Res", &state.emulsionRes, 16, 512);
+    SliderIntPM("Emulsion Res", &state.emulsionRes, 16, 1024);
     ImGui::Separator();
 
     // Capture
     ImGui::Text("Capture");
-    SliderIntPM("Samples per Lens", &state.samplesPerLens, 1024, 1048576);
+    SliderIntPM("Samples per Lens", &state.samplesPerLens, 1024, 10485760);
     ImGui::SliderFloat("Exposure", &state.exposure, 0.0001f, 1.0f, "%.4f",
                        ImGuiSliderFlags_Logarithmic);
     const char* debugModeLabels[] = {

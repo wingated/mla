@@ -37,7 +37,8 @@
       "WebFetch(domain:raytracing-docs.nvidia.com)",
       "WebFetch(domain:forums.developer.nvidia.com)",
       "Bash(gh auth:*)",
-      "Bash(ls:*)"
+      "Bash(ls:*)",
+      "Bash(git commit:*)"
     ]
   }
 }
