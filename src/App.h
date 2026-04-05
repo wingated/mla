@@ -1,13 +1,13 @@
 #pragma once
 
-#include "Renderer.h"
+#include "Raytracer.h"
 #include "MLASystem.h"
 #include "Scene.h"
 #include "Camera.h"
 #include "GLDisplay.h"
 #include "GuiPanel.h"
+#include "Image.h"
 #include <string>
-#include <cuda_runtime.h>
 
 struct GLFWwindow;
 
@@ -24,8 +24,8 @@ public:
     void handleScroll(double yoffset);
     void handleKey(int key, int action, int mods);
 
-    void update();  // called each frame
-    void render();  // called each frame
+    void update();
+    void render();
 
     bool shouldRebuild() const { return needsRebuild; }
 
@@ -35,13 +35,12 @@ private:
     void updateEmulsionDebugView();
     void saveEmulsionToPNG();
     void loadEnvironmentMap(const std::string& path);
-    void freeEnvironmentMap();
 
     GLFWwindow* window = nullptr;
     int windowWidth  = 1280;
     int windowHeight = 720;
 
-    Renderer  renderer;
+    Raytracer raytracer;
     MLASystem mlaSystem;
     Scene     scene;
     Camera    camera;
@@ -49,10 +48,11 @@ private:
     GuiPanel  guiPanel;
     GuiState  guiState;
 
-    // Environment map
-    cudaArray_t         envMapArray   = nullptr;
-    cudaTextureObject_t envMapTexture = 0;
-    std::string         envMapPath;
+    // CPU framebuffers
+    Image framebuffer;
+
+    // Environment map (CPU image)
+    Image envMap;
 
     // Mouse state
     bool  mouseDown[3]  = {};

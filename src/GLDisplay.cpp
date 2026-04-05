@@ -1,5 +1,4 @@
 #include "GLDisplay.h"
-#include "CudaBuffer.h"
 #include <cstdio>
 #include <cstdlib>
 
@@ -8,14 +7,6 @@ GLDisplay::~GLDisplay() {
 }
 
 void GLDisplay::cleanup() {
-    if (cudaResource) {
-        cudaGraphicsUnregisterResource(cudaResource);
-        cudaResource = nullptr;
-    }
-    if (pbo) {
-        glDeleteBuffers(1, &pbo);
-        pbo = 0;
-    }
     if (displayTexture) {
         glDeleteTextures(1, &displayTexture);
         displayTexture = 0;
@@ -29,15 +20,6 @@ void GLDisplay::cleanup() {
 void GLDisplay::init(int w, int h) {
     width  = w;
     height = h;
-
-    // Create PBO
-    glGenBuffers(1, &pbo);
-    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, pbo);
-    glBufferData(GL_PIXEL_UNPACK_BUFFER, width * height * sizeof(float4), nullptr, GL_STREAM_DRAW);
-    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
-
-    // Register PBO with CUDA
-    CUDA_CHECK(cudaGraphicsGLRegisterBuffer(&cudaResource, pbo, cudaGraphicsMapFlagsWriteDiscard));
 
     // Create display texture
     glGenTextures(1, &displayTexture);
@@ -54,26 +36,16 @@ void GLDisplay::resize(int w, int h) {
     init(w, h);
 }
 
-float4* GLDisplay::mapCUDA() {
-    CUDA_CHECK(cudaGraphicsMapResources(1, &cudaResource, 0));
-    void*  devPtr  = nullptr;
-    size_t devSize = 0;
-    CUDA_CHECK(cudaGraphicsResourceGetMappedPointer(&devPtr, &devSize, cudaResource));
-    return (float4*)devPtr;
-}
-
-void GLDisplay::unmapCUDA() {
-    CUDA_CHECK(cudaGraphicsUnmapResources(1, &cudaResource, 0));
+void GLDisplay::uploadFramebuffer(const float4* data, int w, int h) {
+    if (w != width || h != height) {
+        resize(w, h);
+    }
+    glBindTexture(GL_TEXTURE_2D, displayTexture);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_FLOAT, data);
+    glBindTexture(GL_TEXTURE_2D, 0);
 }
 
 void GLDisplay::display() {
-    // Copy PBO to texture
-    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, pbo);
-    glBindTexture(GL_TEXTURE_2D, displayTexture);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_FLOAT, nullptr);
-    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
-
-    // Draw fullscreen quad with the texture
     glEnable(GL_TEXTURE_2D);
     glBindTexture(GL_TEXTURE_2D, displayTexture);
 
@@ -94,13 +66,6 @@ void GLDisplay::display() {
 }
 
 void GLDisplay::displayBlended() {
-    // Copy PBO to texture
-    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, pbo);
-    glBindTexture(GL_TEXTURE_2D, displayTexture);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_FLOAT, nullptr);
-    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
-
-    // Draw fullscreen quad with alpha blending
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 

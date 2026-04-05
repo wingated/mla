@@ -1,8 +1,7 @@
 #pragma once
 
 #include <GL/glew.h>
-#include <cuda_runtime.h>
-#include <cuda_gl_interop.h>
+#include "vecmath.h"
 
 class GLDisplay {
 public:
@@ -12,14 +11,13 @@ public:
     void init(int width, int height);
     void resize(int width, int height);
 
-    // Map PBO for CUDA to write into, returns device pointer
-    float4* mapCUDA();
-    void unmapCUDA();
+    // Upload CPU framebuffer to GL texture for display
+    void uploadFramebuffer(const float4* data, int w, int h);
 
-    // Display the PBO contents as a fullscreen quad
+    // Display the texture as a fullscreen quad
     void display();
 
-    // Display the PBO contents alpha-blended over whatever is already on screen
+    // Display alpha-blended over whatever is already on screen
     void displayBlended();
 
     int getWidth()  const { return width; }
@@ -35,9 +33,6 @@ private:
     int width  = 0;
     int height = 0;
 
-    GLuint pbo           = 0;
     GLuint displayTexture = 0;
-    cudaGraphicsResource_t cudaResource = nullptr;
-
     GLuint debugTexture = 0;
 };

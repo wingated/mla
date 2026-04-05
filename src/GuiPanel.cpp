@@ -3,11 +3,9 @@
 #include <algorithm>
 
 void GuiPanel::init() {
-    // Style
     ImGui::StyleColorsDark();
 }
 
-// Helper: slider with +/- buttons for int values
 static bool SliderIntPM(const char* label, int* v, int vMin, int vMax, int step = 1) {
     bool changed = false;
     ImGui::PushID(label);
@@ -20,7 +18,6 @@ static bool SliderIntPM(const char* label, int* v, int vMin, int vMax, int step 
     return changed;
 }
 
-// Helper: slider with +/- buttons for float values
 static bool SliderFloatPM(const char* label, float* v, float vMin, float vMax,
                           float step, const char* fmt = "%.3f") {
     bool changed = false;
@@ -39,20 +36,23 @@ void GuiPanel::render(GuiState& state, GLuint emulsionTexId, int atlasW, int atl
 
     ImGui::Begin("MLA Lightfield Simulator", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
 
-    // FPS
     ImGui::Text("FPS: %.1f (%.2f ms)", state.fps, state.lastFrameMs);
+    ImGui::Text("(Software raytracer - cross-platform)");
     ImGui::Separator();
 
-    // MLA parameters
     ImGui::Text("MLA Parameters");
     SliderIntPM("Grid Res X", &state.gridResX, 2, 1024);
     SliderIntPM("Grid Res Y", &state.gridResY, 2, 1024);
     SliderFloatPM("Lens Pitch", &state.lensPitch, 0.05f, 0.5f, 0.005f, "%.3f");
-    SliderFloatPM("IOR", &state.ior, 1.0f, 2.5f, 0.01f, "%.2f");
+    SliderIntPM("Num Shells", &state.numShells, 1, MAX_LENS_SHELLS);
+    SliderFloatPM("Outer IOR", &state.outerIOR, 1.0f, 2.5f, 0.01f, "%.2f");
+    if (state.numShells >= 2) {
+        SliderFloatPM("Inner IOR", &state.innerIOR, 1.0f, 2.5f, 0.01f, "%.2f");
+        SliderFloatPM("Inner Radius", &state.innerRadiusRatio, 0.1f, 0.95f, 0.01f, "%.2f");
+    }
     SliderIntPM("Emulsion Res", &state.emulsionRes, 16, 1024);
     ImGui::Separator();
 
-    // Capture
     ImGui::Text("Capture");
     SliderIntPM("Samples per Lens", &state.samplesPerLens, 1024, 10485760);
     ImGui::SliderFloat("Exposure", &state.exposure, 0.0001f, 1.0f, "%.4f",
@@ -68,8 +68,6 @@ void GuiPanel::render(GuiState& state, GLuint emulsionTexId, int atlasW, int atl
     if (state.hasCaptured) {
         ImGui::SameLine();
         ImGui::TextColored(ImVec4(0,1,0,1), "Captured!");
-
-        // Save emulsion PNG button
         ImGui::SameLine();
         if (ImGui::Button("Save Emulsion PNG")) {
             state.saveEmulsionRequested = true;
@@ -77,13 +75,11 @@ void GuiPanel::render(GuiState& state, GLuint emulsionTexId, int atlasW, int atl
     }
     ImGui::Separator();
 
-    // Rendering settings
     ImGui::Text("Rendering");
     SliderIntPM("Max Bounces", &state.maxBounceDepth, 1, 10);
     SliderIntPM("Playback SPP", &state.playbackSPP, 1, 32);
     ImGui::Separator();
 
-    // Display toggles (independent)
     ImGui::Text("Display");
     ImGui::Checkbox("Scene", &state.showScene);
     ImGui::SameLine();
@@ -98,7 +94,6 @@ void GuiPanel::render(GuiState& state, GLuint emulsionTexId, int atlasW, int atl
         ImGui::TextColored(ImVec4(0.6f, 0.6f, 0.6f, 1), "(showing checkerboard test pattern)");
     }
 
-    // Show emulsion atlas preview
     if (state.showEmulsionAtlas && emulsionTexId != 0 && atlasW > 0 && atlasH > 0) {
         float maxW = 512.0f;
         float scale = maxW / (float)atlasW;
@@ -108,7 +103,6 @@ void GuiPanel::render(GuiState& state, GLuint emulsionTexId, int atlasW, int atl
                      ImVec2(0, 0), ImVec2(1, 1));
     }
 
-    // Environment map
     ImGui::Separator();
     ImGui::Text("Environment Map");
     ImGui::InputText("HDR Path", state.envMapPathBuf, sizeof(state.envMapPathBuf));

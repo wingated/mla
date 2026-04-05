@@ -8,7 +8,10 @@ struct GuiState {
     int   gridResX     = 64;
     int   gridResY     = 64;
     float lensPitch    = 0.15f;
-    float ior          = 1.96f;
+    int   numShells    = 1;
+    float outerIOR     = 1.96f;
+    float innerIOR     = 1.50f;
+    float innerRadiusRatio = 0.6f;
     int   emulsionRes  = 64;
 
     // Capture settings
@@ -19,7 +22,7 @@ struct GuiState {
     // Playback settings
     int   playbackSPP      = 4;
 
-    // Display toggles (independent, not exclusive)
+    // Display toggles
     bool  showScene        = false;
     bool  showMLA          = true;
     bool  showEmulsionAtlas = false;
@@ -32,7 +35,7 @@ struct GuiState {
     float lastFrameMs = 0.0f;
     bool  hasCaptured = false;
 
-    // Debugging features
+    // Debugging
     bool  saveEmulsionRequested = false;
     int   maxBounceDepth = 5;
 

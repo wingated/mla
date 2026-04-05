@@ -1,12 +1,12 @@
 #pragma once
 
-#include <cuda_runtime.h>
+#include "vecmath.h"
 
 struct CameraState {
     float3 eye;
     float3 lookAt;
     float3 up;
-    float  fovY;      // degrees
+    float  fovY;
     float  aspect;
 };
 
@@ -18,12 +18,10 @@ public:
     void setFovY(float fovDeg);
     void setAspect(float aspect);
 
-    // Arcball-style orbit
     void orbit(float deltaTheta, float deltaPhi);
     void zoom(float delta);
     void pan(float dx, float dy);
 
-    // Get camera basis vectors for ray generation
     void getUVW(float3& U, float3& V, float3& W) const;
 
     float3 getEye()    const { return state.eye; }
