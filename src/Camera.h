@@ -1,20 +1,20 @@
 #pragma once
 
-#include <cuda_runtime.h>
+#include "MathTypes.h"
 
 struct CameraState {
-    float3 eye;
-    float3 lookAt;
-    float3 up;
-    float  fovY;      // degrees
-    float  aspect;
+    Vec3f eye;
+    Vec3f lookAt;
+    Vec3f up;
+    float fovY;      // degrees
+    float aspect;
 };
 
 class Camera {
 public:
     Camera();
 
-    void setLookAt(float3 eye, float3 lookAt, float3 up);
+    void setLookAt(Vec3f eye, Vec3f lookAt, Vec3f up);
     void setFovY(float fovDeg);
     void setAspect(float aspect);
 
@@ -24,12 +24,12 @@ public:
     void pan(float dx, float dy);
 
     // Get camera basis vectors for ray generation
-    void getUVW(float3& U, float3& V, float3& W) const;
+    void getUVW(Vec3f& U, Vec3f& V, Vec3f& W) const;
 
-    float3 getEye()    const { return state.eye; }
-    float3 getLookAt() const { return state.lookAt; }
-    float  getFovY()   const { return state.fovY; }
-    float  getAspect() const { return state.aspect; }
+    Vec3f getEye()    const { return state.eye; }
+    Vec3f getLookAt() const { return state.lookAt; }
+    float getFovY()   const { return state.fovY; }
+    float getAspect() const { return state.aspect; }
 
     CameraState& getState() { return state; }
 

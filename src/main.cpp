@@ -2,6 +2,7 @@
 #include <GLFW/glfw3.h>
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 
 #include "imgui.h"
 #include "imgui_impl_glfw.h"
@@ -43,6 +44,15 @@ static void keyCallback(GLFWwindow* window, int key, int scancode, int action, i
 }
 
 int main(int argc, char** argv) {
+    // Parse backend from command line
+    std::string backendName = "auto";
+    for (int i = 1; i < argc; i++) {
+        std::string arg = argv[i];
+        if (arg == "--backend" && i + 1 < argc) {
+            backendName = argv[++i];
+        }
+    }
+
     // Init GLFW
     glfwSetErrorCallback(errorCallback);
     if (!glfwInit()) {
@@ -50,10 +60,13 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    // OpenGL 3.3 core for ImGui
+    // OpenGL 3.3 core profile (required on macOS)
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
-    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_COMPAT_PROFILE);
+    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+#ifdef __APPLE__
+    glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
+#endif
 
     int width  = 1280;
     int height = 720;
@@ -85,18 +98,19 @@ int main(int argc, char** argv) {
     // Init Dear ImGui
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
-    ImGui_ImplGlfw_InitForOpenGL(window, false); // false = we handle callbacks ourselves
+    ImGui_ImplGlfw_InitForOpenGL(window, false);
     ImGui_ImplOpenGL3_Init("#version 330");
 
     // Init application
     try {
-        app.init(window, width, height);
+        app.init(window, width, height, backendName);
     } catch (const std::exception& e) {
         fprintf(stderr, "Init failed: %s\n", e.what());
         return 1;
     }
 
     printf("MLA Lightfield Simulator initialized.\n");
+    printf("  - Backend: %s\n", backendName.c_str());
     printf("  - Drag to orbit camera\n");
     printf("  - Scroll to zoom\n");
     printf("  - Middle mouse to pan\n");

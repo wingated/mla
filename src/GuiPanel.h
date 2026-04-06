@@ -1,6 +1,5 @@
 #pragma once
 
-#include "LaunchParams.h"
 #include <GL/glew.h>
 
 struct GuiState {

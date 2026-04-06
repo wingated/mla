@@ -1,13 +1,13 @@
 #pragma once
 
-#include "Renderer.h"
+#include "backend/RayBackend.h"
 #include "MLASystem.h"
 #include "Scene.h"
 #include "Camera.h"
 #include "GLDisplay.h"
 #include "GuiPanel.h"
 #include <string>
-#include <cuda_runtime.h>
+#include <memory>
 
 struct GLFWwindow;
 
@@ -15,7 +15,8 @@ class App {
 public:
     App() = default;
 
-    void init(GLFWwindow* window, int width, int height);
+    void init(GLFWwindow* window, int width, int height,
+              const std::string& backendName = "auto");
     void cleanup();
 
     void handleResize(int width, int height);
@@ -41,7 +42,7 @@ private:
     int windowWidth  = 1280;
     int windowHeight = 720;
 
-    Renderer  renderer;
+    std::unique_ptr<RayBackend> backend;
     MLASystem mlaSystem;
     Scene     scene;
     Camera    camera;
@@ -49,10 +50,8 @@ private:
     GuiPanel  guiPanel;
     GuiState  guiState;
 
-    // Environment map
-    cudaArray_t         envMapArray   = nullptr;
-    cudaTextureObject_t envMapTexture = 0;
-    std::string         envMapPath;
+    // Environment map path
+    std::string envMapPath;
 
     // Mouse state
     bool  mouseDown[3]  = {};

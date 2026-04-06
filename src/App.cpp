@@ -23,62 +23,40 @@ void App::loadEnvironmentMap(const std::string& path) {
         return;
     }
 
-    // Create CUDA array
-    cudaChannelFormatDesc channelDesc = cudaCreateChannelDesc<float4>();
-    cudaMallocArray(&envMapArray, &channelDesc, w, h);
-    cudaMemcpy2DToArray(envMapArray, 0, 0, data, w * sizeof(float4),
-                        w * sizeof(float4), h, cudaMemcpyHostToDevice);
+    backend->loadEnvironmentMap(data, w, h);
     stbi_image_free(data);
-
-    // Create texture object
-    cudaResourceDesc resDesc = {};
-    resDesc.resType = cudaResourceTypeArray;
-    resDesc.res.array.array = envMapArray;
-
-    cudaTextureDesc texDesc = {};
-    texDesc.addressMode[0] = cudaAddressModeWrap;
-    texDesc.addressMode[1] = cudaAddressModeClamp;
-    texDesc.filterMode = cudaFilterModeLinear;
-    texDesc.readMode = cudaReadModeElementType;
-    texDesc.normalizedCoords = 1;
-
-    cudaCreateTextureObject(&envMapTexture, &resDesc, &texDesc, nullptr);
     envMapPath = path;
     printf("Loaded environment map: %s (%dx%d)\n", path.c_str(), w, h);
 }
 
 void App::freeEnvironmentMap() {
-    if (envMapTexture) {
-        cudaDestroyTextureObject(envMapTexture);
-        envMapTexture = 0;
-    }
-    if (envMapArray) {
-        cudaFreeArray(envMapArray);
-        envMapArray = nullptr;
+    if (backend) {
+        backend->freeEnvironmentMap();
     }
 }
 
-void App::init(GLFWwindow* win, int width, int height) {
+void App::init(GLFWwindow* win, int width, int height, const std::string& backendName) {
     window       = win;
     windowWidth  = width;
     windowHeight = height;
 
-    // Init renderer (OptiX context, modules, pipelines)
-    renderer.init();
+    // Create and init backend
+    backend = RayBackend::create(backendName);
+    backend->init();
+    backend->resizeFramebuffer(width, height);
 
     // Create test scene
     scene.createTestScene();
-    renderer.buildScene(scene);
+    backend->buildSceneAccel(scene.getMeshes());
 
     // Init GL display
     display.init(width, height);
 
     // Init camera
-    // Center the camera looking at where the MLA will be
     camera.setLookAt(
-        {0.8f, 0.8f, -2.0f},  // eye: in front of MLA
-        {0.8f, 0.8f, 0.0f},   // lookAt: center of MLA
-        {0, 1, 0}              // up
+        {0.8f, 0.8f, -2.0f},
+        {0.8f, 0.8f, 0.0f},
+        {0, 1, 0}
     );
     camera.setAspect((float)width / (float)height);
     camera.setFovY(45.0f);
@@ -96,30 +74,32 @@ void App::init(GLFWwindow* win, int width, int height) {
 
 void App::cleanup() {
     freeEnvironmentMap();
-    mlaSystem.freeEmulsion();
-    renderer.cleanup();
+    if (backend) {
+        backend->freeEmulsion();
+        backend->cleanup();
+    }
 }
 
 void App::rebuildAll() {
-    // Update MLA params from GUI state
     MLAParams mlaParams;
     mlaParams.gridResX     = guiState.gridResX;
     mlaParams.gridResY     = guiState.gridResY;
     mlaParams.lensPitch    = guiState.lensPitch;
-    mlaParams.lensRadius   = guiState.lensPitch * 0.48f; // slightly smaller than half-pitch
+    mlaParams.lensRadius   = guiState.lensPitch * 0.48f;
     mlaParams.ior          = guiState.ior;
     mlaParams.emulsionResX = guiState.emulsionRes;
     mlaParams.emulsionResY = guiState.emulsionRes;
     mlaParams.mlaOrigin    = {0, 0, 0};
 
     mlaSystem.init(mlaParams);
-    mlaSystem.allocateEmulsion();
-    renderer.buildMLA(mlaSystem);
+
+    backend->allocateEmulsion(mlaSystem.getAtlasWidth(), mlaSystem.getAtlasHeight());
+    backend->buildMLAAccel(mlaSystem.getLenses(), mlaParams);
 
     guiState.hasCaptured = false;
     needsRebuild = false;
 
-    // Upload checkerboard to debug view so atlas widget works immediately
+    // Upload checkerboard to debug view
     updateEmulsionDebugView();
 
     printf("MLA rebuilt: %dx%d lenses, pitch=%.3f, emulsion=%dx%d per lens, atlas=%dx%d\n",
@@ -129,15 +109,18 @@ void App::rebuildAll() {
 }
 
 void App::doCapture() {
-    LaunchParams lp = {};
-    lp.mla              = mlaSystem.getParams();
-    lp.emulsionSurface  = mlaSystem.getEmulsionSurface();
-    lp.captureNumSamples = guiState.captureNumSamples;
-    lp.maxBounceDepth    = guiState.maxBounceDepth;
-    lp.envMapTexture     = envMapTexture;
-    lp.captureDebugMode  = guiState.captureDebugMode;
+    RenderParams rp = {};
+    rp.width  = windowWidth;
+    rp.height = windowHeight;
+    rp.mla    = mlaSystem.getParams();
+    rp.captureNumSamples = guiState.captureNumSamples;
+    rp.maxBounceDepth    = guiState.maxBounceDepth;
+    rp.captureDebugMode  = guiState.captureDebugMode;
 
-    renderer.capture(mlaSystem, lp);
+    camera.getUVW(rp.cameraU, rp.cameraV, rp.cameraW);
+    rp.cameraEye = camera.getEye();
+
+    backend->capture(rp);
     guiState.hasCaptured = true;
     guiState.captureRequested = false;
 
@@ -145,8 +128,8 @@ void App::doCapture() {
 }
 
 void App::updateEmulsionDebugView() {
-    std::vector<float4> emulsionData;
-    mlaSystem.downloadEmulsion(emulsionData);
+    std::vector<Vec4f> emulsionData;
+    backend->downloadEmulsion(emulsionData);
     display.uploadTexture(emulsionData.data(),
                           mlaSystem.getAtlasWidth(),
                           mlaSystem.getAtlasHeight());
@@ -157,11 +140,9 @@ void App::saveEmulsionToPNG() {
     int atlasH = mlaSystem.getAtlasHeight();
     if (atlasW <= 0 || atlasH <= 0) return;
 
-    // Download float4 emulsion data
-    std::vector<float4> emulsionData;
-    mlaSystem.downloadEmulsion(emulsionData);
+    std::vector<Vec4f> emulsionData;
+    backend->downloadEmulsion(emulsionData);
 
-    // Convert float4 (RGBA) to uint8 RGBA
     std::vector<unsigned char> pixels(atlasW * atlasH * 4);
     for (int i = 0; i < atlasW * atlasH; i++) {
         pixels[i * 4 + 0] = (unsigned char)(std::min(std::max(emulsionData[i].x, 0.0f), 1.0f) * 255.0f + 0.5f);
@@ -184,13 +165,12 @@ void App::handleResize(int width, int height) {
     windowWidth  = width;
     windowHeight = height;
     display.resize(width, height);
+    backend->resizeFramebuffer(width, height);
     camera.setAspect((float)width / (float)height);
 }
 
 void App::handleMouseButton(int button, int action, int mods) {
-    // Don't process mouse events when ImGui wants them
     if (ImGui::GetIO().WantCaptureMouse) return;
-
     if (button >= 0 && button < 3) {
         mouseDown[button] = (action == GLFW_PRESS);
     }
@@ -204,10 +184,10 @@ void App::handleMouseMove(double xpos, double ypos) {
     lastMouseX = xpos;
     lastMouseY = ypos;
 
-    if (mouseDown[0]) { // left button - orbit
+    if (mouseDown[0]) {
         camera.orbit(-dx * 0.005f, -dy * 0.005f);
     }
-    if (mouseDown[2]) { // middle button - pan
+    if (mouseDown[2]) {
         camera.pan(dx, dy);
     }
 }
@@ -224,7 +204,6 @@ void App::handleKey(int key, int action, int mods) {
 }
 
 void App::update() {
-    // Check if MLA params changed
     static int lastGridX = guiState.gridResX;
     static int lastGridY = guiState.gridResY;
     static float lastPitch = guiState.lensPitch;
@@ -268,62 +247,39 @@ void App::render() {
     guiState.fps = 1000.0f / fmaxf(guiState.lastFrameMs, 0.001f);
     lastTime = now;
 
-    bool didRender = false;
-    bool wantMLA = guiState.showMLA; // emulsion always has content (checkerboard or captured)
+    bool wantMLA = guiState.showMLA;
 
     // Clear background
     glClearColor(0.1f, 0.1f, 0.15f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
 
+    // Build render params
+    RenderParams rp = {};
+    rp.width  = windowWidth;
+    rp.height = windowHeight;
+    rp.maxBounceDepth = guiState.maxBounceDepth;
+    rp.mla = mlaSystem.getParams();
+    camera.getUVW(rp.cameraU, rp.cameraV, rp.cameraW);
+    rp.cameraEye = camera.getEye();
+
     // Pass 1: Scene preview (if enabled)
     if (guiState.showScene) {
-        float4* devPtr = display.mapCUDA();
-
-        LaunchParams lp = {};
-        lp.colorBuffer    = devPtr;
-        lp.width          = windowWidth;
-        lp.height         = windowHeight;
-        lp.maxBounceDepth = guiState.maxBounceDepth;
-        lp.envMapTexture  = envMapTexture;
-
-        camera.getUVW(lp.camera.U, lp.camera.V, lp.camera.W);
-        lp.camera.eye = camera.getEye();
-
-        renderer.preview(lp);
-
-        display.unmapCUDA();
+        backend->preview(rp);
+        display.uploadFromHost(backend->getFramebufferData(), windowWidth, windowHeight);
         display.display();
-        didRender = true;
     }
 
-    // Pass 2: MLA playback (if enabled and captured)
+    // Pass 2: MLA playback (if enabled)
     if (wantMLA) {
-        float4* devPtr = display.mapCUDA();
-
-        LaunchParams lp = {};
-        lp.colorBuffer     = devPtr;
-        lp.width           = windowWidth;
-        lp.height          = windowHeight;
-        lp.mla             = mlaSystem.getParams();
-        lp.emulsionTexture = mlaSystem.getEmulsionTexture();
-        lp.maxBounceDepth  = guiState.maxBounceDepth;
-        lp.transparentMiss = guiState.showScene ? 1 : 0;
-        lp.envMapTexture   = envMapTexture;
-
-        camera.getUVW(lp.camera.U, lp.camera.V, lp.camera.W);
-        lp.camera.eye = camera.getEye();
-
-        renderer.playback(lp);
-
-        display.unmapCUDA();
+        rp.transparentMiss = guiState.showScene ? 1 : 0;
+        backend->playback(rp);
+        display.uploadFromHost(backend->getFramebufferData(), windowWidth, windowHeight);
 
         if (guiState.showScene) {
-            // Alpha-blend MLA over scene
             display.displayBlended();
         } else {
             display.display();
         }
-        didRender = true;
     }
 
     // Render ImGui
